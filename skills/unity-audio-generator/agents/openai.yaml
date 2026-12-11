@@ -1,0 +1,4 @@
+interface:
+  display_name: "Unity Audio Generator"
+  short_description: "Generate SFX, music, ambience, and voices for Unity games"
+  default_prompt: "Use $unity-audio-generator to generate and integrate audio for this game's actual events and runtime constraints."

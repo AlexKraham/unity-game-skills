@@ -1,4 +1,4 @@
-"""Offline unit tests for Gemini Image (generate_image.py) and ElevenLabs (threejs_audio_asset.py)."""
+"""Offline unit tests for Gemini Image (generate_image.py) and ElevenLabs (unity_audio_asset.py)."""
 
 from __future__ import annotations
 
@@ -26,8 +26,8 @@ def load_module(name: str, rel_path: str):
     return mod
 
 
-gemini_img = load_module("gemini_image_helper", "skills/threejs-image-generator/scripts/generate_image.py")
-eleven_audio = load_module("eleven_audio_helper", "skills/threejs-audio-generator/scripts/threejs_audio_asset.py")
+gemini_img = load_module("gemini_image_helper", "skills/unity-image-generator/scripts/generate_image.py")
+eleven_audio = load_module("eleven_audio_helper", "skills/unity-audio-generator/scripts/unity_audio_asset.py")
 
 
 class GeminiImageTests(unittest.TestCase):

@@ -12,16 +12,16 @@ import unittest
 ROOT = Path(__file__).resolve().parents[2]
 SKILLS = ROOT / "skills"
 NAMES = {
-    "threejs-game-director",
-    "threejs-gameplay-systems",
-    "threejs-aaa-graphics-builder",
-    "threejs-aaa-vfx-builder",
-    "threejs-game-ui-designer",
-    "threejs-debug-profiler",
-    "threejs-qa-release",
-    "threejs-3d-generator",
-    "threejs-image-generator",
-    "threejs-audio-generator",
+    "unity-game-director",
+    "unity-gameplay-systems",
+    "unity-aaa-graphics-builder",
+    "unity-aaa-vfx-builder",
+    "unity-game-ui-designer",
+    "unity-debug-profiler",
+    "unity-qa-release",
+    "unity-3d-generator",
+    "unity-image-generator",
+    "unity-audio-generator",
 }
 NOISE = {".DS_Store", "__pycache__", "node_modules", "dist", "artifacts", "test-results"}
 
@@ -33,21 +33,27 @@ class PackagingTests(unittest.TestCase):
             with self.subTest(openai_yaml=name):
                 self.assertTrue((SKILLS / name / "agents/openai.yaml").is_file())
         for relative in (
-            "threejs-gameplay-systems/assets/threejs-vite-game/package.json",
-            "threejs-gameplay-systems/scripts/create_threejs_game.py",
-            "threejs-aaa-vfx-builder/references/vfx-architecture.md",
-            "threejs-aaa-vfx-builder/references/vfx-shaders-and-textures.md",
-            "threejs-aaa-vfx-builder/references/vfx-geometry-and-motion.md",
-            "threejs-aaa-vfx-builder/assets/vfx-kit/index.ts",
-            "threejs-aaa-vfx-builder/assets/vfx-kit/VfxTimeline.ts",
-            "threejs-aaa-vfx-builder/assets/vfx-kit/ProceduralVfxTextures.ts",
-            "threejs-aaa-vfx-builder/assets/vfx-kit/VfxGeometry.ts",
-            "threejs-aaa-vfx-builder/assets/vfx-kit/VfxShaders.ts",
-            "threejs-aaa-vfx-builder/assets/vfx-kit/ImpactPostPass.ts",
-            "threejs-qa-release/scripts/inspect-threejs-canvas.mjs",
-            "threejs-game-director/references/asset-recovery.md",
-            "threejs-game-director/references/evidence-manifest.md",
-            "threejs-game-director/references/workflow-evaluations.md",
+            "unity-gameplay-systems/assets/threejs-vite-game/package.json",
+            "unity-gameplay-systems/scripts/create_threejs_game.py",
+            "unity-aaa-vfx-builder/references/vfx-architecture.md",
+            "unity-aaa-vfx-builder/references/vfx-shaders-and-textures.md",
+            "unity-aaa-vfx-builder/references/vfx-geometry-and-motion.md",
+            "unity-aaa-vfx-builder/assets/vfx-kit/index.ts",
+            "unity-aaa-vfx-builder/assets/vfx-kit/VfxTimeline.ts",
+            "unity-aaa-vfx-builder/assets/vfx-kit/ProceduralVfxTextures.ts",
+            "unity-aaa-vfx-builder/assets/vfx-kit/VfxGeometry.ts",
+            "unity-aaa-vfx-builder/assets/vfx-kit/VfxShaders.ts",
+            "unity-aaa-vfx-builder/assets/vfx-kit/ImpactPostPass.ts",
+            "unity-qa-release/scripts/inspect-threejs-canvas.mjs",
+            "unity-game-director/references/asset-recovery.md",
+            "unity-game-director/references/asset-providers.md",
+            "unity-3d-generator/references/unity-integration.md",
+            "unity-3d-generator/scripts/fal_asset.py",
+            "unity-image-generator/scripts/fal_asset.py",
+            "unity-image-generator/scripts/higgsfield_image.py",
+            "unity-audio-generator/scripts/fal_asset.py",
+            "unity-game-director/references/evidence-manifest.md",
+            "unity-game-director/references/workflow-evaluations.md",
         ):
             with self.subTest(path=relative):
                 self.assertTrue((SKILLS / relative).is_file())
@@ -69,7 +75,7 @@ class PackagingTests(unittest.TestCase):
     def test_installed_scaffold_creator_is_self_contained(self):
         with tempfile.TemporaryDirectory(prefix="threejs-package-") as directory:
             temp = Path(directory)
-            installed = temp / "installed/threejs-gameplay-systems"
+            installed = temp / "installed/unity-gameplay-systems"
             shutil.copytree(SKILLS / installed.name, installed)
             game = temp / "My Game"
             process = subprocess.run(
@@ -81,7 +87,7 @@ class PackagingTests(unittest.TestCase):
             self.assertEqual(0, process.returncode, process.stdout + process.stderr)
             self.assertEqual("my-game", json.loads((game / "package.json").read_text())["name"])
             self.assertEqual(
-                (SKILLS / "threejs-qa-release/scripts/inspect-threejs-canvas.mjs").read_bytes(),
+                (SKILLS / "unity-qa-release/scripts/inspect-threejs-canvas.mjs").read_bytes(),
                 (game / "scripts/inspect-threejs-canvas.mjs").read_bytes(),
             )
             self.assertTrue((game / "tests/visual-regression.template.ts").is_file())
@@ -91,15 +97,20 @@ class PackagingTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="threejs-cli-") as directory:
             temp = Path(directory)
             for name, executable, relative in (
-                ("threejs-game-director", sys.executable, "scripts/check_evidence.py"),
-                ("threejs-3d-generator", sys.executable, "scripts/threejs_3d_asset.py"),
-                ("threejs-audio-generator", sys.executable, "scripts/threejs_audio_asset.py"),
-                ("threejs-image-generator", sys.executable, "scripts/generate_image.py"),
-                ("threejs-qa-release", "node", "scripts/inspect-threejs-canvas.mjs"),
+                ("unity-game-director", sys.executable, "scripts/check_evidence.py"),
+                ("unity-3d-generator", sys.executable, "scripts/unity_3d_asset.py"),
+                ("unity-audio-generator", sys.executable, "scripts/unity_audio_asset.py"),
+                ("unity-image-generator", sys.executable, "scripts/generate_image.py"),
+                ("unity-image-generator", sys.executable, "scripts/fal_asset.py"),
+                ("unity-image-generator", sys.executable, "scripts/higgsfield_image.py"),
+                ("unity-3d-generator", sys.executable, "scripts/fal_asset.py"),
+                ("unity-audio-generator", sys.executable, "scripts/fal_asset.py"),
+                ("unity-qa-release", "node", "scripts/inspect-threejs-canvas.mjs"),
             ):
-                with self.subTest(skill=name):
+                with self.subTest(skill=name, script=relative):
                     installed = temp / name
-                    shutil.copytree(SKILLS / name, installed)
+                    if not installed.exists():
+                        shutil.copytree(SKILLS / name, installed)
                     process = subprocess.run(
                         [executable, str(installed / relative), "--help"],
                         cwd=temp,

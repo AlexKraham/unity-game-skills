@@ -15,7 +15,7 @@ from unittest import mock
 from urllib import error, parse
 
 
-SCRIPT = Path(__file__).resolve().parents[2] / "skills/threejs-3d-generator/scripts/threejs_3d_asset.py"
+SCRIPT = Path(__file__).resolve().parents[2] / "skills/unity-3d-generator/scripts/unity_3d_asset.py"
 SPEC = importlib.util.spec_from_file_location("tripo_jobs", SCRIPT)
 tripo = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(tripo)

@@ -3,7 +3,7 @@
 
 Checks SKILL.md frontmatter parity with skill-creator's quick_validate.py,
 verifies agents/openai.yaml metadata, validates local reference/script paths,
-and ensures sibling threejs-* skill references resolve inside the pack.
+and ensures sibling unity-* skill references resolve inside the pack.
 """
 
 from __future__ import annotations
@@ -23,15 +23,11 @@ MAX_DESCRIPTION_LENGTH = 1024
 ALLOWED_FRONTMATTER_KEYS = {"name", "description", "license", "allowed-tools", "metadata"}
 REQUIRED_OPENAI_INTERFACE_KEYS = ("display_name", "short_description", "default_prompt")
 
-# Identifiers starting with threejs- that are project/template names, not skill folders.
-NON_SKILL_THREEJS_TOKENS = {
-    "threejs-vite-game",
-    "threejs-game-skills",
-    "threejs-game",
-    "threejs-canvas",
-    "threejs-package",
-    "threejs-cli",
-    "threejs-audio",
+# Identifiers starting with unity- that are project/template names, not skill folders.
+NON_SKILL_UNITY_TOKENS = {
+    "unity-game-skills",
+    "unity-game",
+    "unity-port",
 }
 
 
@@ -135,7 +131,7 @@ def validate_links(skill_path: Path, body: str, known_skills: set[str] | None) -
     if known_skills is not None:
         skills_root = skill_path.parent
         for match in re.finditer(
-            r"\b(threejs-[a-z0-9-]+)/(references|scripts|assets)/([A-Za-z0-9._/-]+)", body
+            r"\b(unity-[a-z0-9-]+)/(references|scripts|assets)/([A-Za-z0-9._/-]+)", body
         ):
             sibling, kind, rest = match.group(1), match.group(2), match.group(3).rstrip("/.,);:")
             if sibling not in known_skills:
@@ -146,9 +142,9 @@ def validate_links(skill_path: Path, body: str, known_skills: set[str] | None) -
                 errors.append(f"Referenced sibling resource does not exist: {sibling}/{kind}/{rest}")
 
         # Verify backticked sibling skill names in prose resolve to real skills
-        for match in re.finditer(r"`(threejs-[a-z0-9-]+)`", prose):
+        for match in re.finditer(r"`(unity-[a-z0-9-]+)`", prose):
             token = match.group(1)
-            if token in NON_SKILL_THREEJS_TOKENS or token == "threejs-*":
+            if token in NON_SKILL_UNITY_TOKENS or token == "unity-*":
                 continue
             if token not in known_skills:
                 errors.append(f"Unknown sibling skill name in SKILL.md: {token}")

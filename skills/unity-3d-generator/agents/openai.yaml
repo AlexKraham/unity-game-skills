@@ -1,0 +1,4 @@
+interface:
+  display_name: "Unity 3D Generator"
+  short_description: "Generate, texture, rig, animate, and convert Unity game assets"
+  default_prompt: "Use $unity-3d-generator to create game-ready 3D assets, inspect each dependent stage, and preserve resumable jobs."
