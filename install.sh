@@ -5,7 +5,7 @@ usage() {
   cat <<'USAGE'
 Usage: ./install.sh [--codex] [--claude] [--antigravity] [--all] [--agents] [--force] [--prune-managed]
 
-Installs the Three.js game skills from ./skills into local agent skill
+Installs the Unity game skills from ./skills into local agent skill
 directories.
 
 Recommended:
@@ -104,8 +104,12 @@ copy_skill() {
       --exclude 'dist/' \
       --exclude 'artifacts/' \
       --exclude 'test-results/' \
-      --exclude 'playwright-report/' \
       --exclude 'coverage/' \
+      --exclude 'Library/' \
+      --exclude 'Temp/' \
+      --exclude 'Logs/' \
+      --exclude 'UserSettings/' \
+      --exclude 'Builds/' \
       "$source"/ "$dest"/
   else
     cp -R "$source"/. "$dest"/
@@ -116,8 +120,12 @@ copy_skill() {
       -name 'dist' -o \
       -name 'artifacts' -o \
       -name 'test-results' -o \
-      -name 'playwright-report' -o \
-      -name 'coverage' \
+      -name 'coverage' -o \
+      -name 'Library' -o \
+      -name 'Temp' -o \
+      -name 'Logs' -o \
+      -name 'UserSettings' -o \
+      -name 'Builds' \
       \) -prune -exec rm -rf {} +
   fi
 }
@@ -125,11 +133,11 @@ copy_skill() {
 install_skills() {
   local target="$1"
   local label="$2"
-  local manifest="$target/.threejs-game-skills-managed"
+  local manifest="$target/.unity-game-skills-managed"
   local source_names=" "
 
   mkdir -p "$target"
-  echo "Installing Three.js game skills for $label -> $target"
+  echo "Installing Unity game skills for $label -> $target"
 
   for skill in "$source_dir"/*; do
     [[ -d "$skill" && -f "$skill/SKILL.md" ]] || continue

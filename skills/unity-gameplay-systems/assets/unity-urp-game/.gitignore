@@ -1,0 +1,20 @@
+# Unity generated
+/[Ll]ibrary/
+/[Tt]emp/
+/[Oo]bj/
+/[Ll]ogs/
+/[Uu]ser[Ss]ettings/
+/[Bb]uilds/
+/[Bb]uild/
+*.csproj
+*.sln
+*.slnx
+*.user
+.vs/
+.idea/
+.DS_Store
+
+# Run output of Tools/unity_project.py (keep the evidence you cite; ignore the rest)
+/artifacts/unity/
+/artifacts/.capture-job.json
+/artifacts/.capture-result.json

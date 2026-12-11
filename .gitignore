@@ -9,10 +9,17 @@ test-results/
 **/test-results/
 artifacts/
 **/artifacts/
-playwright-report/
-**/playwright-report/
 coverage/
 **/coverage/
+
+# Unity generated folders (a starter opened in place, or a test project)
+[Ll]ibrary/
+[Tt]emp/
+[Ll]ogs/
+[Uu]ser[Ss]ettings/
+[Bb]uilds/
+*.csproj
+*.sln
 
 # Repo-local generated examples
 /examples/

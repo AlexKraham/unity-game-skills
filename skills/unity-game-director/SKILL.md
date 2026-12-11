@@ -1,11 +1,11 @@
 ---
 name: unity-game-director
-description: "Entrypoint for building, upgrading, and finishing Three.js browser games. Routes work across the nine sibling threejs-* skills for gameplay, graphics, AAA VFX, UI, 3D/image/audio generation, debugging, and release. Use for any request to build, upgrade, polish, or ship a Three.js game as a whole, from a small arcade prototype to a premium release."
+description: "Entrypoint for building, upgrading, and finishing Unity games. Routes work across the nine sibling unity-* skills for gameplay, graphics, AAA VFX, UI, 3D/image/audio generation, debugging, and release. Use for any request to build, upgrade, polish, or ship a Unity game as a whole, from a small arcade prototype to a premium release."
 ---
 
-# Three.js Game Director
+# Unity Game Director
 
-Own the end-to-end game outcome: a playable loop first, then the visual and interface depth the request actually asked for, then browser evidence that it works.
+Own the end-to-end game outcome: a playable loop first, then the visual and interface depth the request actually asked for, then evidence from the running game that it works.
 
 ## Scope
 
@@ -33,16 +33,25 @@ Use the actual loaded skill directory as `<director-skill-dir>`. Resolve sibling
 | 2. World & look | Hero/world models, PBR material kits, lighting, surface shaders, budgets, scorecard | `unity-aaa-graphics-builder` |
 | 3. Signature VFX | Combat/ability/weapon/explosion/shield VFX, soft particles, trails, optical impact post | `unity-aaa-vfx-builder` |
 | 4. Interface | HUD, menus, overlays, responsive and touch UI | `unity-game-ui-designer` |
-| 5. Triage & perf | Blank canvas, render/shader/NaN/runtime bugs, mobile input, profiling | `unity-debug-profiler` |
-| 6. QA & ship | Browser QA, screenshots, canvas pixels, motion captures, bot playtest, production build | `unity-qa-release` |
+| 5. Triage & perf | Compile errors, blank or magenta frames, render/shader/NaN/runtime bugs, mobile input, profiling | `unity-debug-profiler` |
+| 6. QA & ship | Batch-mode compile and tests, captures with pixel metrics, motion sequences, bot playtest, player builds | `unity-qa-release` |
 | Asset: 3D | Generated characters, vehicles, weapons, buildings, rigs, animation | `unity-3d-generator` |
 | Asset: 2D | Concepts, textures, skies, logos, icons, GUI art, image-to-3D inputs | `unity-image-generator` |
 | Asset: Audio | SFX, music, ambience, UI sounds, announcer and dialogue | `unity-audio-generator` |
 
 **Phase-gated loading (do not dump every skill into context upfront):**
-- **Complete games / broad upgrades:** Load `unity-gameplay-systems` first to establish the design brief and playable loop (kick off async 3D/image/audio generation early when external assets are in scope). Load `unity-aaa-graphics-builder` at Phase 2, `unity-aaa-vfx-builder` when combat/ability/impact/environmental VFX enter scope, `unity-game-ui-designer` once game state is stable, `unity-debug-profiler` on defects or bottlenecks, and `unity-qa-release` for browser/release verification. Read each skill's reference files only when that task begins.
+- **Complete games / broad upgrades:** Load `unity-gameplay-systems` first to establish the design brief and playable loop (kick off async 3D/image/audio generation early when external assets are in scope). Load `unity-aaa-graphics-builder` at Phase 2, `unity-aaa-vfx-builder` when combat/ability/impact/environmental VFX enter scope, `unity-game-ui-designer` once game state is stable, `unity-debug-profiler` on defects or bottlenecks, and `unity-qa-release` for verification and release. Read each skill's reference files only when that task begins.
 - **Narrow edits:** Load only the affected specialist(s) and exact reference row(s), preserving unrelated systems.
 - Record actual loaded resources when reporting skill use; a phase label is not a skill invocation.
+
+## Working in the Unity project
+
+A game is a Unity project folder (`Assets/`, `Packages/`, `ProjectSettings/`). Two ways to act on it, and they do not mix on one project at the same moment:
+
+- **Batch mode (default).** `Tools/unity_project.py` in starter games, or the copy in `unity-qa-release`, runs the Editor without a window to compile, test, capture, and build. It needs the project closed.
+- **An open Editor.** When the user has the project open, or the host exposes an editor bridge (tools that run menu items, tests, or C# in the running Editor), work through that Editor: edit files, let it recompile, read its console, run tests from its Test Runner. The project tool then reports exit code 4 instead of running; use its `capture --prepare` / `capture --collect` pair for evidence. Never close or restart the user's Editor without asking.
+
+Edit scripts, shaders, and text assets as files. Create scenes, prefabs, materials, and settings assets through Editor code (a script under an `Editor` folder run with `-executeMethod`, or the bridge), not by hand-writing their YAML. Every asset has a `.meta` file holding its identity: keep each one with its asset, commit them, and never copy an asset together with its `.meta` to make a duplicate. `Library/`, `Temp/`, `Logs/`, and `UserSettings/` are generated and stay out of version control.
 
 ## Continuity and early quality
 
@@ -56,7 +65,7 @@ Use available background tool sessions or submit/status/download commands to kee
 
 Every visible surface that exists in the design is authored, not just the hero: player, obstacles and enemies, interactables, ground and world kit, HUD and menu states, lighting and materials, feel, and target-device performance. Unrefined primitives, empty arenas, box skylines, generic stat-card HUDs, and glow-or-fog-only detail are prototype placeholders unless the user explicitly chose that style. Interpret the scorecard through the genre rather than adding unrelated content.
 
-Score the result with the 10-category scorecard in `unity-aaa-graphics-builder/references/visual-scorecard.md`, using its anchors and the inspector's measured metrics rather than a personal rubric. Premium means no category below 2 and an average of at least 2.3.
+Score the result with the 10-category scorecard in `unity-aaa-graphics-builder/references/visual-scorecard.md`, using its anchors and the capture reports' measured metrics rather than a personal rubric. Premium means no category below 2 and an average of at least 2.3.
 
 ## Asset sourcing
 
@@ -72,18 +81,21 @@ Read `references/asset-providers.md` to choose a provider for each asset and to 
 
 ## Verification ownership
 
-The lead consolidates specialist results into one check set appropriate to the change. Full games need production build, real-input progression and retry, target-viewport captures, renderer diagnostics, and the premium scorecard when requested. Small edits need affected behavior/layout checks. Repeat checks only after relevant changes, failures, or unresolved concerns. For animated models or signature multi-phase VFX, include unpaused motion captures covering anticipation, transitions, impact/contact timing, and aftermath — not only stills.
+The lead consolidates specialist results into one check set appropriate to the change. Full games need a clean compile, passing tests, a player build for the target platform, real-input progression and retry, target-viewport captures, render counters, and the premium scorecard when requested. Small edits need affected behavior/layout checks. Repeat checks only after relevant changes, failures, or unresolved concerns. For animated models or signature multi-phase VFX, include unpaused motion captures covering anticipation, transitions, impact/contact timing, and aftermath — not only stills.
 
 ## Getting started and checking output
 
 ```bash
-python3 <unity-gameplay-systems-skill-dir>/scripts/create_threejs_game.py ./my-game
-node <unity-qa-release-skill-dir>/scripts/inspect-threejs-canvas.mjs --manifest artifacts/evidence.json --url http://127.0.0.1:5188
+python3 <unity-gameplay-systems-skill-dir>/scripts/create_unity_game.py ./my-game
+python3 ./my-game/Tools/unity_project.py test --project ./my-game
+python3 ./my-game/Tools/unity_project.py capture --project ./my-game --manifest artifacts/evidence.json --seed 42
 python3 <director-skill-dir>/scripts/check_evidence.py ./my-game --manifest artifacts/evidence.json
 ```
 
-Generated games carry their own `npm run inspect:canvas` and `npm run verify:visual`. Before capturing, read `references/evidence-manifest.md` and declare the expected viewport/state pairs for this pass. The checker verifies only that set and its run ID. Its result establishes artifact coverage, not aesthetic quality or gameplay correctness. When maintaining the pack itself, use `references/workflow-evaluations.md` for behavioral comparisons.
+The starter needs the Unity 6 Editor version named in its `ProjectSettings/ProjectVersion.txt`, installed through Unity Hub (or another Unity 6 Editor passed with `--unity`); the first run imports the project and takes minutes. If no Unity Editor is installed, say so and stop at code and design work: nothing can be compiled, played, or captured without one.
+
+Before capturing, read `references/evidence-manifest.md` and declare the expected viewport/state pairs for this pass. The checker verifies only that set and its run ID. Its result establishes artifact coverage, not aesthetic quality or gameplay correctness. When maintaining the pack itself, use `references/workflow-evaluations.md` for behavioral comparisons.
 
 ## Final response
 
-Lead with what was built, whether it works, the local URL and controls, and remaining limitations. For substantial builds put the design artifacts, asset task IDs/paths, captures and motion evidence, renderer/physics metrics, tests, and scorecard in `artifacts/final-evidence.md` and link it. For narrow edits report only affected behavior and checks. Describe what ran and was observed; do not substitute a completion claim for missing evidence.
+Lead with what was built, whether it works, how to open and play it (project path, scene, controls, any build produced), and remaining limitations. For substantial builds put the design artifacts, asset task IDs/paths, captures and motion evidence, render and physics counts, tests, and scorecard in `artifacts/final-evidence.md` and link it. For narrow edits report only affected behavior and checks. Describe what ran and was observed; do not substitute a completion claim for missing evidence.

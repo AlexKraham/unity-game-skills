@@ -18,7 +18,7 @@ SPEC.loader.exec_module(evidence)
 
 class EvidenceTests(unittest.TestCase):
     def setUp(self):
-        self.temp = tempfile.TemporaryDirectory(prefix="threejs-evidence-")
+        self.temp = tempfile.TemporaryDirectory(prefix="unity-evidence-")
         self.addCleanup(self.temp.cleanup)
         self.project = Path(self.temp.name)
         self.manifest_path = self.project / "artifacts/evidence.json"
@@ -33,7 +33,7 @@ class EvidenceTests(unittest.TestCase):
         stem = f"{mode}-{state or 'default'}"
         screenshot = self.project / f"artifacts/{stem}.png"
         screenshot.parent.mkdir(parents=True, exist_ok=True)
-        # Content is immaterial to this file-existence check; pixels are tested by the inspector.
+        # Content is immaterial to this file-existence check; pixels are measured by the capture itself.
         screenshot.write_bytes(b"screenshot fixture" * 100)
         data = {"runId": run_id, "mode": mode, "state": state,
                 "requestedState": state, "appliedState": state,
@@ -131,8 +131,8 @@ class EvidenceTests(unittest.TestCase):
     def test_absolute_report_path_and_artifact_with_spaces(self):
         capture = self.capture()
         capture["report"] = str(self.project / capture["report"])
-        path = self.project / "assets/hero model.glb"
-        path.parent.mkdir()
+        path = self.project / "Assets/Art/Models/hero model.glb"
+        path.parent.mkdir(parents=True)
         path.write_bytes(b"model fixture" * 100)
         ok, bad = self.verify([capture], artifacts=[str(path)])
         self.assertEqual([], bad)
@@ -164,7 +164,7 @@ class EvidenceTests(unittest.TestCase):
 
     def test_inline_commands_and_remote_urls_are_not_filenames(self):
         text = "Run `python3 check_evidence.py . --manifest artifacts/evidence.json`. "
-        text += "Then `node scripts/inspect.mjs --out artifacts/capture.json`. "
+        text += "Then `python3 Tools/unity_project.py capture --out artifacts/capture.json`. "
         text += "`https://example.com/model.glb` is remote. Evidence: `assets/hero model.glb`."
         self.assertEqual(["assets/hero model.glb"], evidence.find_paths(text))
 
@@ -172,7 +172,7 @@ class EvidenceTests(unittest.TestCase):
         text = "[Shot](/tmp/My Game/artifacts/active play.png) "
         text += "![Other](<artifacts/pause (mobile).png>) `assets/hero model.glb` "
         text += "[Encoded](artifacts/shot%20two.png) [Remote](https://example.com/remote.png) "
-        text += "`src/config.json` artifacts/regular.json"
+        text += "`Packages/manifest.json` `ProjectSettings/x.json` artifacts/regular.json"
         self.assertEqual([
             "/tmp/My Game/artifacts/active play.png", "artifacts/pause (mobile).png",
             "assets/hero model.glb", "artifacts/shot two.png", "artifacts/regular.json",
@@ -195,10 +195,52 @@ class EvidenceTests(unittest.TestCase):
                                   "--manifest", "artifacts/evidence.json"], capture_output=True, text=True)
         self.assertEqual(0, process.returncode, process.stdout + process.stderr)
 
-    def test_manifest_cannot_skip_inspector(self):
-        process = subprocess.run([sys.executable, "-B", str(SCRIPT), str(self.project),
-                                  "--manifest", "missing.json", "--skip-inspector"], capture_output=True, text=True)
-        self.assertNotEqual(0, process.returncode)
+    def test_manifest_cannot_skip_captures(self):
+        for flag in ("--skip-captures", "--skip-inspector"):
+            with self.subTest(flag=flag):
+                process = subprocess.run([sys.executable, "-B", str(SCRIPT), str(self.project),
+                                          "--manifest", "missing.json", flag], capture_output=True, text=True)
+                self.assertNotEqual(0, process.returncode)
+
+    def build_report(self, **fields):
+        data = {"result": "Succeeded", "succeeded": True, "target": "StandaloneOSX",
+                "outputPath": "Builds/Game.app", **fields}
+        self.write_json("artifacts/build-report.json", data)
+
+    def test_claimed_build_needs_a_successful_report_and_its_output(self):
+        self.assertTrue(evidence.check_build(self.project)[1])
+        self.build_report()
+        self.assertTrue(evidence.check_build(self.project)[1], "output missing")
+        app = self.project / "Builds/Game.app/Contents"
+        app.mkdir(parents=True)
+        self.assertTrue(evidence.check_build(self.project)[1], "output empty")
+        (app / "Info.plist").write_text("plist")
+        ok, bad = evidence.check_build(self.project)
+        self.assertEqual([], bad)
+        self.assertEqual(1, len(ok))
+        self.build_report(result="Failed", succeeded=False)
+        self.assertTrue(evidence.check_build(self.project)[1])
+        self.build_report(outputPath=str(self.project / "Builds/Game.app"))
+        self.assertEqual([], evidence.check_build(self.project)[1])
+
+    def test_report_that_claims_a_build_is_checked_for_one(self):
+        self.capture()
+        report = self.project / "artifacts/report.md"
+        report.write_text("Player build passed. [Shot](artifacts/desktop-active-play.png)")
+        command = [sys.executable, "-B", str(SCRIPT), str(self.project), "--report", str(report)]
+        process = subprocess.run(command, capture_output=True, text=True)
+        self.assertEqual(1, process.returncode, process.stdout + process.stderr)
+        self.assertIn("build-report.json", process.stdout)
+        self.build_report(outputPath="Builds/game.apk")
+        (self.project / "Builds").mkdir()
+        (self.project / "Builds/game.apk").write_bytes(b"apk" * 100)
+        process = subprocess.run(command, capture_output=True, text=True)
+        self.assertEqual(0, process.returncode, process.stdout + process.stderr)
+
+    def test_legacy_scan_skips_unity_generated_folders(self):
+        self.capture()
+        self.write_json("Library/old.json", {"screenshotPath": "gone.png", "result": {"ok": False}})
+        self.assertEqual([], evidence.check_inspector(self.project)[1])
 
 
 if __name__ == "__main__":

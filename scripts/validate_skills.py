@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Self-contained validator for Three.js game skill folders.
+"""Self-contained validator for Unity game skill folders.
 
 Checks SKILL.md frontmatter parity with skill-creator's quick_validate.py,
 verifies agents/openai.yaml metadata, validates local reference/script paths,
@@ -27,6 +27,7 @@ REQUIRED_OPENAI_INTERFACE_KEYS = ("display_name", "short_description", "default_
 NON_SKILL_UNITY_TOKENS = {
     "unity-game-skills",
     "unity-game",
+    "unity-urp-game",
     "unity-port",
 }
 

@@ -2,18 +2,14 @@
   "name": "unity-game-skills",
   "version": "0.1.0",
   "private": true,
-  "type": "module",
   "scripts": {
-    "check:scripts": "bash -n install.sh scripts/validate-skills.sh skills/unity-game-director/scripts/probe_asset_credentials.sh && node --check skills/unity-qa-release/scripts/inspect-threejs-canvas.mjs && python3 scripts/check-python-syntax.py scripts/check-python-syntax.py scripts/validate_skills.py skills/unity-gameplay-systems/scripts/create_threejs_game.py skills/unity-3d-generator/scripts/unity_3d_asset.py skills/unity-image-generator/scripts/generate_image.py skills/unity-image-generator/scripts/fal_asset.py skills/unity-image-generator/scripts/higgsfield_image.py skills/unity-3d-generator/scripts/fal_asset.py skills/unity-audio-generator/scripts/fal_asset.py skills/unity-audio-generator/scripts/unity_audio_asset.py skills/unity-game-director/scripts/check_evidence.py",
+    "check:scripts": "bash -n install.sh scripts/validate-skills.sh skills/unity-game-director/scripts/probe_asset_credentials.sh && python3 scripts/check-python-syntax.py scripts/check-python-syntax.py scripts/validate_skills.py scripts/sync_unity_copies.py skills/unity-gameplay-systems/scripts/create_unity_game.py skills/unity-gameplay-systems/assets/unity-urp-game/Tools/unity_project.py skills/unity-qa-release/scripts/unity_project.py skills/unity-3d-generator/scripts/unity_3d_asset.py skills/unity-image-generator/scripts/generate_image.py skills/unity-image-generator/scripts/fal_asset.py skills/unity-image-generator/scripts/higgsfield_image.py skills/unity-3d-generator/scripts/fal_asset.py skills/unity-audio-generator/scripts/fal_asset.py skills/unity-audio-generator/scripts/unity_audio_asset.py skills/unity-game-director/scripts/check_evidence.py && python3 scripts/sync_unity_copies.py --check",
     "validate:skills": "scripts/validate-skills.sh skills",
-    "test:helpers": "python3 -B -m unittest discover -s scripts/tests -p 'test_*.py' && node --test scripts/tests/*.test.mjs",
+    "test:helpers": "python3 -B -m unittest discover -s scripts/tests -p 'test_*.py'",
     "install:codex": "./install.sh --codex",
     "install:claude": "./install.sh --claude",
     "install:antigravity": "./install.sh --antigravity",
-    "install:all": "./install.sh --all"
-  },
-  "devDependencies": {
-    "@playwright/test": "^1.60.0",
-    "pngjs": "^7.0.0"
+    "install:all": "./install.sh --all",
+    "sync:unity": "python3 scripts/sync_unity_copies.py"
   }
 }

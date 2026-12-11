@@ -1,32 +1,20 @@
 # Unity Game Skills
 
-> **Port in progress.** This is a fork of [majidmanzarpour/threejs-game-skills](https://github.com/majidmanzarpour/threejs-game-skills) (MIT) being moved from Three.js to Unity. The sections below the status table still describe the original browser pack and will be rewritten as each skill is ported.
+Self-contained Codex, Claude Code, and Antigravity skills for building playable, polished Unity games. Install the skills, then ask your agent to use `unity-game-director`; the director routes gameplay, graphics, AAA VFX, UI, asset generation, audio, debugging, and release verification without requiring users to choose every specialist skill manually.
 
-| Skill | Status |
-| --- | --- |
-| `unity-3d-generator`, `unity-image-generator`, `unity-audio-generator` | Ported: Tripo, Gemini, ElevenLabs, fal.ai, and Higgsfield wired in, with Unity import guidance |
-| `unity-game-director` | Asset sourcing and provider routing ported; orchestration and evidence still reference the browser workflow |
-| `unity-gameplay-systems`, `unity-aaa-graphics-builder`, `unity-aaa-vfx-builder`, `unity-game-ui-designer`, `unity-debug-profiler`, `unity-qa-release` | Renamed only: content, starter project, VFX kit, and capture tooling are still Three.js |
-
-
-Self-contained Codex, Claude Code, and Antigravity skills for building playable, polished Three.js browser games. Install the skills, then ask your agent to use `unity-game-director`; the director routes gameplay, graphics, AAA VFX, UI, asset generation, audio, debugging, and release verification without requiring users to choose every specialist skill manually.
-
-The package includes the runtime materials agents need: `SKILL.md` files, references, helper scripts, a drop-in TypeScript VFX starter kit, and a Vite + TypeScript + Three.js scaffold bundled inside the relevant skill folders. Generated games ship with deterministic test hooks, a seeded RNG, and Playwright templates for smoke tests, visual-regression baselines, and bot playtests so agents can verify their own work end to end.
+The package includes the runtime materials agents need: `SKILL.md` files, references, helper scripts, a drop-in C# and HLSL VFX kit, and a complete Unity 6 URP starter project bundled inside the relevant skill folders. Starter games ship with deterministic test hooks, a seeded random generator, PlayMode tests with a bot that plays the loop, and a command-line tool that compiles, tests, captures screenshots with measured metrics, and builds players in a batch-mode Editor, so agents can verify their own work end to end.
 
 One shared pack of ten skills serves Codex, Claude Code, and Antigravity. The director preserves your scope and art direction, uses specialist guidance automatically, delegates independent work when the runner supports it, and scales verification to the change. Full games get a complete production pass; a small HUD fix stays a small HUD fix. No particular model or paid API key is required.
 
-Created by [Majid Manzarpour](https://x.com/majidmanzarpour).
+This is a Unity port of [majidmanzarpour/threejs-game-skills](https://github.com/majidmanzarpour/threejs-game-skills) by [Majid Manzarpour](https://x.com/majidmanzarpour) (MIT). The workflow, design guidance, scorecard, and asset pipelines come from that pack; the starter project, VFX kit, capture tooling, and engine guidance were rewritten for Unity.
 
-## Demos
+## Requirements
 
-| Game | Video | Play |
-| --- | --- | --- |
-| Kurohana | [Watch on X](https://x.com/majidmanzarpour/status/2130851204565483679) | [kuro-hana.netlify.app](https://kuro-hana.netlify.app) |
-| Neon Ridge Drift | [Watch on X](https://x.com/majidmanzarpour/status/2064565389036540327) | [ridgedrift.netlify.app](https://ridgedrift.netlify.app) |
-| Championship Snooker Arena | [Watch on X](https://x.com/majidmanzarpour/status/2064673249129071096) | [snookerarena.netlify.app](https://snookerarena.netlify.app) |
-| Starship Dogfight | [Watch on X](https://x.com/majidmanzarpour/status/2065065340510281888) | [starshipdogfight.netlify.app](https://starshipdogfight.netlify.app) |
-| Tide Singer | [Watch on X](https://x.com/majidmanzarpour/status/2065570428723007555) | [tidesinger.netlify.app](https://tidesinger.netlify.app) |
-| Ripcore | [Watch on X](https://x.com/majidmanzarpour/status/2066687620709544070) | [ripcore.netlify.app](https://ripcore.netlify.app) |
+- **Unity 6.** The starter project is pinned to Unity 6000.5.4f1 (URP 17.5, Input System 1.19, Unity Test Framework 1.7). Install that Editor through Unity Hub, or pass another Unity 6 Editor to the project tool with `--unity PATH` or `UNITY_EDITOR`; a newer Editor upgrades the project when it first opens it.
+- **Python 3.9 or newer** for the helper scripts. They use the standard library only.
+- Build support modules (Android, iOS, WebGL, Windows, Linux) for the platforms you want players built for.
+
+Without a Unity Editor an agent can still write design and code, but nothing can be compiled, played, or captured.
 
 ## Install
 
@@ -67,13 +55,13 @@ The local installer copies `skills/` into the selected agent skills directory. I
 
 ## Use The Skills
 
-After installing, open Codex, Claude Code, or Antigravity in an empty project folder, or in an existing Three.js game you want to improve. Then prompt the agent with the outcome you want and name the director skill:
+After installing, open Codex, Claude Code, or Antigravity in an empty project folder, or in an existing Unity project you want to improve. Then prompt the agent with the outcome you want and name the director skill:
 
 ```text
 Use unity-game-director to build a premium futuristic tower defense game from scratch.
 Automatically use the relevant gameplay, graphics, VFX, UI, asset generation, audio, debug,
-and QA skills. Build a playable loop first, then iterate until it passes browser,
-mobile, visual, UI, performance, and release checks.
+and QA skills. Build a playable loop first, then iterate until it passes compile, tests,
+desktop and mobile captures, UI, performance, and release checks.
 ```
 
 All runners share the same `SKILL.md` files and auto-discover the skills once installed; the prompt above works in any of them:
@@ -86,22 +74,24 @@ The agent should:
 
 - Load `unity-game-director` first for broad game work.
 - Load sibling skills phase-by-phase for gameplay systems, AAA graphics, AAA VFX, UI, debug/profile, QA/release, 3D generation, image generation, and audio generation when the request calls for them.
-- Use the bundled scaffold internally when starting from an empty folder.
+- Create the bundled Unity starter project when starting from an empty folder.
 - Create or update the game code in your project.
 - Establish art direction, gameplay camera scale, and a representative playable scene before expanding levels or asset families.
 - For substantial builds, preserve constraints, completed work, pending asset jobs, and next actions in a compact project note so corrections do not restart completed generation.
-- Run checks appropriate to the change: full games include production builds, real input, screenshots, canvas pixels, supported viewports, and motion evidence when animated models matter.
+- Run checks appropriate to the change: full games include a clean compile, PlayMode tests with real input, player builds, screenshots with pixel metrics on supported viewports, and motion evidence when animated models matter.
 - Put detailed evidence and the premium visual scorecard in a project artifact; keep the final answer focused on what works and remaining risks.
 
-Users generally should not need to run the scaffold or QA helper scripts directly. Those scripts are packaged so the skills can use them as part of the workflow.
+Users generally should not need to run the starter or QA helper scripts directly. Those scripts are packaged so the skills can use them as part of the workflow.
+
+Unity cannot open one project twice. The command-line tool needs the project closed in the Editor; when you have it open, the agent works through that Editor (its console, its Test Runner, or an editor bridge if your host provides one) and uses the tool's prepare/collect pair for captures.
 
 Background tools, subagents, native async execution, user-steering delivery, and reasoning settings depend on the host. Installing these skills does not enable an API feature or change your model settings. When delegation is unavailable, the agent works directly.
 
 ## Optional API Keys
 
-The core Three.js skills work without paid API keys. When keys are genuinely missing or credits are exhausted, the director continues with procedural/local assets and reports the affected limitation. Temporary failures trigger bounded recovery of the existing job, not an immediate downgrade or duplicate paid submission. Explicitly procedural or no-external-service requests remain procedural. Add keys only when you want the agent to generate external models, images, or audio.
+The core skills work without paid API keys. When keys are genuinely missing or credits are exhausted, the director continues with procedural/local assets and reports the affected limitation. Temporary failures trigger bounded recovery of the existing job, not an immediate downgrade or duplicate paid submission. Explicitly procedural or no-external-service requests remain procedural. Add keys only when you want the agent to generate external models, images, or audio.
 
-Never commit API keys or put them in browser-side game code. These skills use provider APIs from local agent tooling, then save generated assets into your game project.
+Never commit API keys or put them in game code, scenes, or anything that ships in a build. These skills use provider APIs from local agent tooling, then save generated assets into your game project.
 
 | Provider | Skill | Environment variable | Use cases | Key setup |
 | --- | --- | --- | --- | --- |
@@ -171,11 +161,11 @@ Provider notes:
 - Use `unity-aaa-graphics-builder` when screenshots look basic or the game needs stronger models, materials, lighting, world detail, surface shaders, or render polish.
 - Use `unity-aaa-vfx-builder` for AAA combat, ability, spell, weapon, explosion, shield, trail, boost, or environmental VFX, depth-softened particles, custom VFX shaders, and optical impact post-passes.
 - Use `unity-game-ui-designer` for HUDs, menus, overlays, responsive layout, safe areas, icons, touch controls, and text fit.
-- Use `unity-debug-profiler` for black screens, runtime errors, loading issues, resize/mobile bugs, performance, draw calls, triangles, textures, and memory.
-- Use `unity-qa-release` for production builds, browser verification, screenshots, canvas pixels, mobile checks, release risk reports, and static-hosting readiness.
-- Use `unity-3d-generator` for Tripo API text/image-to-3D models, texture, rigging, animation, conversion, and GLB/FBX game assets.
+- Use `unity-debug-profiler` for compile errors, black or magenta screens, runtime exceptions, loading issues, input and mobile bugs, performance, draw calls, triangles, textures, and memory.
+- Use `unity-qa-release` for batch-mode compile and tests, captures with pixel metrics and render counters, visual baselines, motion sequences, bot playtests, player builds, and release risk reports.
+- Use `unity-3d-generator` for text/image-to-3D models, texture, rigging, animation, conversion, and GLB/FBX game assets imported into Unity.
 - Use `unity-image-generator` for Gemini-generated concepts, image-to-3D inputs, textures, decals, skies, backgrounds, icons, logos, GUI art, and title/menu art.
-- Use `unity-audio-generator` for ElevenLabs SFX, music, ambience, UI sounds, voice/TTS, voice conversion, cleanup, and Three.js audio integration.
+- Use `unity-audio-generator` for ElevenLabs SFX, music, ambience, UI sounds, voice/TTS, voice conversion, cleanup, and Unity audio integration.
 
 For most user-facing game requests, start with `unity-game-director` and let it pull in the specialists.
 
@@ -192,8 +182,8 @@ mobile controls, and run the full verification pass before reporting done.
 For visual upgrades:
 
 ```text
-Use unity-game-director to upgrade this Three.js game from prototype visuals to
-premium browser-game quality. Use the AAA graphics, AAA VFX, UI, image, 3D, audio, debug,
+Use unity-game-director to upgrade this Unity game from prototype visuals to
+premium quality. Use the AAA graphics, AAA VFX, UI, image, 3D, audio, debug,
 and QA skills as needed. Include the visual scorecard and evidence from active-play
 screenshots.
 ```
@@ -209,7 +199,7 @@ depth-softened particles, selective HDR bloom, and motion verification.
 For an existing broken game:
 
 ```text
-Use unity-game-director to debug and finish this Three.js game. First get it running,
+Use unity-game-director to debug and finish this Unity game. First get it compiling and running,
 then improve gameplay feel, UI, graphics, performance, and release verification until
 the remaining risks are explicit.
 ```
@@ -227,22 +217,20 @@ ambience. If generation is blocked, report the credential probe output and fallb
 
 For a complete game, the skills should gather evidence before claiming success. Narrow edits use the affected subset, not an unrelated full release audit:
 
-- `npm run build`
-- local browser run
-- browser console and page error check
-- Playwright screenshot
-- canvas nonblank pixel check, plus the inspector's measured metrics (color entropy, edge density, luminance contrast, render budget rows)
+- a clean compile and passing EditMode and PlayMode tests
+- a capture of each declared viewport/state: a nonblank frame, no errors or exceptions logged while it ran, and measured metrics (colour entropy, edge density, luminance contrast, render counters against budget rows)
 - supported-viewport checks (desktop and mobile by default)
+- a player build for the target platform, with its build report
 - interaction check for the main control path
 - game design brief, core loop contract, and level/encounter plan for broad game creation
 - performance snapshot when graphics, assets, shaders, or post-processing changed
 - technical art budget target-vs-actuals when premium graphics changed
 - UI text-fit, overlap, safe-area, and touch-target checks when UI changed
 - visual scorecard with measured evidence for premium, AAA, showcase, or less-basic claims
-- visual test harness decision (screenshot baselines added/extended/skipped) for release-ready visual QA
+- visual baseline decision (screenshot baselines added/extended/skipped) for release-ready visual QA
 - bot playtest metrics for release-ready gameplay claims
 - generated asset paths and task IDs, or the credential probe output, when external assets are in scope
-- short motion captures for animated models and signature multi-phase VFX: rig deformation, clip transitions, foot sliding, anticipation → impact → aftermath timing, and attack/contact sync
+- short unpaused frame sequences for animated models and signature multi-phase VFX: rig deformation, clip transitions, foot sliding, anticipation → impact → aftermath timing, and attack/contact sync
 - a current-run manifest declaring required viewport/state captures and artifact paths, with acknowledged states and a matching run ID
 
 Premium/AAA claims should not rely on a static scene, placeholder cubes, generic stat-card HUDs, or unverified screenshots. The game should have an active playable loop and a filled visual scorecard.
@@ -250,26 +238,27 @@ Premium/AAA claims should not rely on a static scene, placeholder cubes, generic
 ## Skill System
 
 - `unity-game-director`: main entrypoint for complete game builds: scope and quality bar, phase-gated specialist routing, bounded delegation, continuity notes, asset recovery, current-run evidence.
-- `unity-gameplay-systems`: playable loop, architecture, game design and level design, mechanics, entities, controls, camera, physics selection, and game feel (hitstop, screenshake, easing, impact feedback).
-- `unity-aaa-graphics-builder`: visual scorecard with calibration anchors, technical art budgets, PBR/surface shader cookbook, asset architecture, models, materials, lighting, render polish.
-- `unity-aaa-vfx-builder`: real-time AAA game VFX: 5-beat choreography, anti-circle 3D topology diversity, 2-pass HDR `DepthTexture` soft particles & contact rims, procedural noise/flowmap atlases, dynamic trails/lightning, bone-anchored cast/muzzle anticipation, and optical impact post-passes.
-- `unity-game-ui-designer`: HUDs, menus, overlays, responsive UI, icons, safe areas, UI states.
-- `unity-debug-profiler`: scene/runtime/render bugs, mobile bugs, performance profiling, renderer metrics.
-- `unity-qa-release`: browser QA, screenshots, canvas pixels with measured metrics, visual test harness, bot playtests, responsive checks, production build, release risk report.
-- `unity-3d-generator`: Tripo API text/image-to-3D, texture, auto-rig, animation, conversion, download, checkpoint/resume, staged inspection, and Three.js import guidance.
+- `unity-gameplay-systems`: playable loop, architecture, game design and level design, mechanics, entities, controls, camera, physics, and game feel (hitstop, screenshake, easing, impact feedback).
+- `unity-aaa-graphics-builder`: visual scorecard with calibration anchors, technical art budgets, URP material and shader cookbook, asset architecture, models, materials, lighting, render polish.
+- `unity-aaa-vfx-builder`: real-time AAA game VFX: 5-beat choreography, anti-circle 3D topology diversity, depth-softened particles and contact rims from URP's depth texture, procedural noise/flowmap textures, dynamic trails/lightning, bone-anchored cast/muzzle anticipation, and an optical impact renderer feature.
+- `unity-game-ui-designer`: HUDs, menus, overlays, canvas scaling, icons, safe areas, touch controls, UI states (uGUI and UI Toolkit).
+- `unity-debug-profiler`: compile, scene, runtime, and render bugs, mobile bugs, performance profiling, render counters.
+- `unity-qa-release`: batch-mode compile, tests, captures with measured metrics, visual baselines, motion sequences, bot playtests, player builds, release risk report.
+- `unity-3d-generator`: Tripo API text/image-to-3D, texture, auto-rig, animation, conversion, download, checkpoint/resume, staged inspection, and Unity import guidance.
 - `unity-image-generator`: Gemini image generation for concepts, textures, decals, skies, icons, GUI art, and image-to-3D inputs.
-- `unity-audio-generator`: ElevenLabs-backed SFX, music, ambience, UI sounds, voice/TTS, voice conversion, cleanup, and Three.js audio integration.
+- `unity-audio-generator`: ElevenLabs-backed SFX, music, ambience, UI sounds, voice/TTS, voice conversion, cleanup, and Unity audio integration.
 
 ## Packaged Resources
 
 Installed skills are self-contained. They do not depend on root docs, root scaffolds, root prompts, or root checklists.
 
 - `skills/`: the full public package. Each skill owns its required `SKILL.md`, `references/`, `scripts/`, and `assets/`.
-- `skills/unity-gameplay-systems/assets/threejs-vite-game/`: packaged game scaffold used by the skills when starting from an empty project. Ships deterministic test hooks (`__THREE_GAME_TEST_HOOKS__`), a seeded RNG, and `tests/` templates for smoke tests, visual-regression baselines, and bot playtests.
-- `skills/unity-aaa-vfx-builder/assets/vfx-kit/`: drop-in strict-TypeScript VFX starter kit (deterministic timeline curves, procedural seamless 4-channel noise atlas & 2D curl flowmap, parametric VFX geometry, camera-facing lightning/trails, NaN-safe depth-softened shaders, and optical `ImpactPostPass`).
-- `skills/unity-qa-release/scripts/inspect-threejs-canvas.mjs`: packaged browser/canvas inspection helper: pixel metrics and render-budget rows. `--manifest` captures every declared viewport/state in one browser and prints one summary line per capture; explicit `--state` captures require an awaited matching acknowledgment.
-- `skills/unity-aaa-graphics-builder/assets/scorecard-anchors/`: calibration reference screenshots for the visual scorecard.
-- `skills/unity-game-director/scripts/check_evidence.py`: `--manifest` validates a declared capture set and run ID without scanning historical reports. The legacy `--report` interface checks cited artifact files but cannot prove freshness or complete capture coverage. Neither replaces visual inspection or gameplay tests.
+- `skills/unity-gameplay-systems/assets/unity-urp-game/`: the packaged Unity 6 URP starter project, copied by `scripts/create_unity_game.py` when starting from an empty folder. One scene, a small playable arena game built from code, test hooks (`IGameTestHooks`), a seeded random generator, PlayMode tests including a bot playtest, and `Tools/unity_project.py`.
+- `skills/unity-aaa-vfx-builder/assets/vfx-kit/`: drop-in C# and HLSL VFX kit (namespace `GameSkills.Vfx`): scrubbable timelines, procedural noise, flowmap, smoke, and glint textures, parametric VFX meshes, camera-facing lightning and trails, NaN-safe depth-softened URP shaders, and the `ImpactPostFeature` renderer feature.
+- `skills/unity-qa-release/scripts/unity_project.py`: `compile`, `test`, `capture`, `sequence`, `compare`, and `build` in a batch-mode Editor, with verdicts from exit codes and result files. `capture --manifest` renders every declared viewport/state in one Editor run and prints one summary line per capture.
+- `skills/unity-qa-release/assets/evidence/`: the capture, render counter, pixel metric, and build-report scripts for a game that did not start from the starter (copy to `Assets/GameSkills/Evidence/`).
+- `skills/unity-aaa-graphics-builder/assets/scorecard-anchors/`: calibration reference screenshots for the visual scorecard (from the original pack; they show the quality levels, not Unity output).
+- `skills/unity-game-director/scripts/check_evidence.py`: `--manifest` validates a declared capture set and run ID without scanning historical reports. The legacy `--report` interface checks cited artifact files, and a claimed player build against its build report, but cannot prove freshness or complete capture coverage. Neither replaces visual inspection or gameplay tests.
 - `skills/unity-game-director/scripts/probe_asset_credentials.sh`: prints `KEY=SET|MISSING` for all five providers, sourcing the shell profile the agent process does not inherit.
 - `scripts/`: local validation helpers for maintainers.
 - `install.sh`: local installer for working on this checkout.
@@ -279,20 +268,36 @@ Installed skills are self-contained. They do not depend on root docs, root scaff
 Validate this workflow repository:
 
 ```bash
-npm install
 npm run check:scripts
 npm run validate:skills
 npm run test:helpers
 ```
 
-Maintainers can run packaged helpers directly when testing the skill package, but normal users should interact through agent prompts:
+None of these needs Unity or any npm dependency; `npm` only names the commands in `package.json`. The helper tests drive `unity_project.py` against a stand-in Editor binary and mock every provider.
+
+The starter's `Tools/unity_project.py` and `Assets/GameSkills/Evidence/` are the source of the copies in `unity-qa-release`. After changing either, run `npm run sync:unity`; a test fails when the copies differ.
+
+Checks that need a real Editor are run by hand against a freshly created starter:
 
 ```bash
-python3 skills/unity-gameplay-systems/scripts/create_threejs_game.py ../my-threejs-game
-node skills/unity-qa-release/scripts/inspect-threejs-canvas.mjs --url http://127.0.0.1:5188 --mobile
-node skills/unity-qa-release/scripts/inspect-threejs-canvas.mjs --manifest artifacts/evidence.json --url http://127.0.0.1:5188 --seed 12345
-python3 skills/unity-game-director/scripts/check_evidence.py ../my-threejs-game --manifest artifacts/evidence.json
+python3 skills/unity-gameplay-systems/scripts/create_unity_game.py ../my-unity-game
+cd ../my-unity-game
+python3 Tools/unity_project.py test --project .
+python3 Tools/unity_project.py capture --project . --state active-play
+python3 Tools/unity_project.py capture --project . --state touch-controls --mobile
+python3 Tools/unity_project.py build --project . --target StandaloneOSX --output Builds/Game.app --development
 ```
+
+## What Has Been Verified
+
+On macOS (Apple Silicon, Metal) with Unity 6000.5.4f1:
+
+- The starter project imports, compiles without errors or warnings, and passes its PlayMode tests in a batch-mode Editor.
+- `capture`, `sequence`, and `compare` produce desktop and mobile screenshots, reports the evidence checker accepts, frame sequences with a contact sheet, and baseline comparisons.
+- A macOS development player builds from the starter.
+- The VFX kit compiles, and every kit mesh, shader, and the impact renderer feature renders in the Editor without shader errors.
+
+Not verified: Windows and Linux Editors, the built player's behavior at runtime, Android, iOS, and WebGL builds, and the VFX kit's shaders inside a player build. C# samples in the feel, physics, and graphics references were compiled against Unity's assemblies (URP types against stand-ins), not run; shader samples in the references were checked against URP's source but not compiled.
 
 The [manifest reference](skills/unity-game-director/references/evidence-manifest.md) documents capture paths and the state-hook contract. The [workflow evaluation scenarios](skills/unity-game-director/references/workflow-evaluations.md) compare observable behavior with fixed prompts, seeds, environments, and model settings. Helper tests use mocked provider responses without spending credits; passing them is not a claim of improved visual quality.
 

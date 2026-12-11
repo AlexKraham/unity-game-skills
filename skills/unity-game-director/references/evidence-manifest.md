@@ -24,32 +24,44 @@ Write `artifacts/evidence.json` in the game project:
       "report": "artifacts/pass-1/mobile-active-play.json"
     }
   ],
-  "artifacts": ["assets/models/hero.glb", "artifacts/pass-1/locomotion.webm"]
+  "artifacts": ["Assets/Art/Models/hero.glb", "artifacts/pass-1/motion/contact-sheet.png"]
 }
 ```
 
-`captures` must be nonempty, with distinct viewport/state pairs and report paths. `mode` is `desktop` or `mobile`. `state` is an exact hook state or explicitly `null` for an uncontrolled current-view capture; null does not prove active play or a boss encounter. `artifacts` is optional: declare only files this change actually requires. All relative paths resolve from the game project, not the manifest directory. Absolute paths and spaces are supported; project-relative paths are more portable.
+`captures` must be nonempty, with distinct viewport/state pairs and report paths. `mode` is `desktop` or `mobile`. `state` is an exact hook state or explicitly `null` for an uncontrolled current-view capture; null does not prove active play or a boss encounter. Run IDs and state names use letters, digits, dots, underscores, and hyphens. `artifacts` is optional: declare only files this change actually requires. All relative paths resolve from the game project, not the manifest directory. Absolute paths and spaces are supported; project-relative paths are more portable.
 
 ## Capture and Check
 
-From the project with its server running:
+From the project, with the project closed in the Editor:
 
 ```bash
-node <unity-qa-release-skill-dir>/scripts/inspect-threejs-canvas.mjs \
-  --manifest artifacts/evidence.json --url http://127.0.0.1:5188 --seed 42
+python3 Tools/unity_project.py capture --project . --manifest artifacts/evidence.json --seed 42
 python3 <director-skill-dir>/scripts/check_evidence.py . --manifest artifacts/evidence.json
 ```
 
-The inspector writes each report to its declared path, with the screenshot beside it (same name, `.png`), and prints one summary line per capture. Screenshots are saved at CSS pixel size, so a mobile capture is 390 px wide rather than device resolution.
+Games that did not start from the starter use `<unity-qa-release-skill-dir>/scripts/unity_project.py` and need that skill's `assets/evidence/` folder copied to `Assets/GameSkills/Evidence/`. With the project open in an Editor, use `capture --prepare`, run the PlayMode test `GameSkills.Evidence.Tests.EvidenceCaptureRunner` in that Editor, then `capture --collect`.
 
-A named state calls and awaits `setState(name)`. The hook must finish scene setup and return `{ state: name }`. Named captures also require `setPausedForScreenshot(paused)`, which immediately stops simulation/state transitions while rendering continues. The inspector freezes immediately after setup, then awaits visual stabilization and rendered frames within a bounded preparation timeout. Missing hooks, unknown states, timeouts, or mismatched acknowledgments fail. Explicit `--seed` likewise requires a working seed hook. Implement hooks for real project states instead of faking acknowledgments. The inspector records `state`, `requestedState`, `appliedState`, and `runId` alongside existing diagnostics, pixel metrics, and screenshot paths.
+The capture writes each report to its declared path, with the screenshot beside it (same name, `.png`), and prints one summary line per capture. The desktop viewport is 1280×720 and the mobile viewport 780×1688 (a portrait phone); `--desktop-size` and `--mobile-size` change them, and a landscape phone game uses `--mobile-size 1688x780`. It loads the first scene in Build Settings unless `--scene` names another.
 
-Run the standalone inspector from the game directory. It resolves Playwright and PNG dependencies from its own installation or that project's npm packages; if missing, install `@playwright/test` and `pngjs` in the game, then `npx playwright install --no-shell chromium`. No npm dependencies need to live inside globally installed skills.
+## Test hooks
 
-The checker reads only declared reports and verifies run ID, viewport, state fields, successful nonblank inspection, absence of recorded browser errors, and nontrivial artifact files. Historical reports elsewhere are ignored. Motion clips belong in `artifacts`, but their animation quality still needs visual inspection. Builds, input tests, audio, collision, and performance require their own observations; this file checker cannot prove those ran.
+The game implements `GameSkills.Evidence.IGameTestHooks` and registers it once at startup with `GameTestHooks.Register(hooks)`:
+
+| Member | Contract |
+| --- | --- |
+| `void Seed(int seed)` | Reseeds every source of gameplay randomness. Applied before the state when `--seed` is given. |
+| `IEnumerator SetState(string name)` | Builds the named state completely before it finishes: loads what it needs, places entities, sets score and phase. Throws for a name it does not know. |
+| `void SetPausedForScreenshot(bool paused)` | Stops simulation and state transitions at once while rendering continues. |
+| `void SetReducedMotion(bool enabled)` | Suppresses camera shake, hitstop, impact frames, and other time-driven flourishes. |
+| `void HideDebugUi(bool hidden)` | Hides debug overlays and tuning windows. |
+| `GameDiagnostics GetDiagnostics()` | Frame, elapsed time, state name, score and target, complete flag, player position and speed, plus named values the game adds with `Set(name, value)`. |
+
+A named capture calls `SetState(name)` and waits for it. A missing registration, an unknown state, or an exception fails that capture; there is no acknowledgement to fake, so implement real project states. The capture then waits the settle frames, pauses, and saves the frame. Its report records `state`, `requestedState`, `appliedState`, and `runId` alongside diagnostics, pixel metrics, render counters with budget rows, GPU and Unity details, the screenshot path, and every error or exception logged while it ran (`consoleErrors`, `pageErrors`).
+
+The checker reads only declared reports and verifies run ID, viewport, state fields, a successful nonblank capture, absence of recorded errors, and nontrivial artifact files. Historical reports elsewhere are ignored. Motion sequences belong in `artifacts`, but their animation quality still needs visual inspection. Tests, input, audio, collision, and performance require their own observations; this file checker cannot prove those ran.
 
 ## Reports and Legacy Use
 
-Put detailed findings in `artifacts/final-evidence.md` and keep the user-facing close-out concise. Markdown artifact links may be absolute or project-relative; use angle brackets for paths with spaces or parentheses, such as `[motion](<artifacts/pass-1/hero motion.webm>)`.
+Put detailed findings in `artifacts/final-evidence.md` and keep the user-facing close-out concise. Markdown artifact links may be absolute or project-relative; use angle brackets for paths with spaces or parentheses, such as `[motion](<artifacts/pass-1/hero motion/contact-sheet.png>)`.
 
-Without `--manifest`, `check_evidence.py --report <report.md>` only checks that cited files exist and cannot prove freshness or capture coverage; add `--manifest` to scope it to the declared set.
+Without `--manifest`, `check_evidence.py --report <report.md>` only checks that cited files exist and cannot prove freshness or capture coverage; add `--manifest` to scope it to the declared set. A report that says a player build was made is also checked against `artifacts/build-report.json`, which `unity_project.py build` writes, and the build output that file names.

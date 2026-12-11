@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Verify that a Three.js game report's evidence actually exists on disk.
+"""Verify that a Unity game report's evidence actually exists on disk.
 
 Manifest mode checks a declared capture set from one run. Legacy report mode
-checks cited files and discovered inspector reports; it cannot establish capture
-coverage, freshness, visual quality, or that a build command succeeded.
+checks cited files and discovered capture reports; it cannot establish capture
+coverage, freshness or visual quality. A report that claims a player build is
+checked against artifacts/build-report.json and the build output it names.
 
     python3 check_evidence.py ./my-game
     python3 check_evidence.py ./my-game --report artifacts/final-evidence.md
@@ -42,6 +43,9 @@ MEDIA_FLOORS = {
     ".m4a": 512,
     ".mp4": 1024,
     ".webm": 1024,
+    ".mov": 1024,
+    ".prefab": 64,
+    ".unity": 64,
     ".json": 2,
 }
 
@@ -55,14 +59,18 @@ PATH_TOKEN = re.compile(
 )
 MARKDOWN_LINK = re.compile(r"!?\[[^\]\n]*\]\(\s*(?:<([^>\n]+)>|([^\n]+?))\s*\)")
 INLINE_CODE = re.compile(r"`([^`\n]+)`")
-COMMAND_NAMES = {"python", "python3", "node", "npm", "npx", "uv", "bash", "sh", "zsh", "powershell", "pwsh"}
+COMMAND_NAMES = {"python", "python3", "unity", "dotnet", "node", "npm", "npx", "uv", "bash", "sh", "zsh", "powershell", "pwsh"}
 
 BUILD_CLAIM = re.compile(
-    r"production build|npm run build|vite build|preview server|dist/", re.IGNORECASE
+    r"(?:player|production|release|development|standalone|android|ios|webgl) build"
+    r"|unity_project\.py build|build-report\.json",
+    re.IGNORECASE,
 )
+BUILD_REPORT = "artifacts/build-report.json"
 
-# Paths that name the tooling rather than the game's own evidence.
-SKIP_PREFIXES = ("node_modules/", "skills/", "scripts/", "src/", "tests/")
+# Paths that name the project's tooling and settings rather than its evidence.
+# Compared in lower case.
+SKIP_PREFIXES = ("library/", "packages/", "projectsettings/", "usersettings/", "temp/", "logs/", "skills/", "scripts/", "tools/")
 
 
 def find_paths(report_text: str) -> list[str]:
@@ -141,20 +149,20 @@ def check_artifacts(paths: list[str], roots: list[Path], *, allow_cwd: bool = Tr
     return confirmed, failures
 
 
-PRUNED_DIRS = {"node_modules", ".git", "dist", ".vite", "test-results", "playwright-report"}
+PRUNED_DIRS = {"Library", "Temp", "Logs", "obj", "UserSettings", "Packages", "ProjectSettings", "Builds", ".git", "node_modules"}
 
 
 def _project_json_files(project: Path):
-    """Walk the project without descending into dependency or build output trees."""
+    """Walk the project without descending into Unity's generated or settings folders."""
     for root, dirs, files in os.walk(project):
         dirs[:] = [name for name in dirs if name not in PRUNED_DIRS]
         for name in files:
-            if name.endswith(".json") and name != "package-lock.json":
+            if name.endswith(".json"):
                 yield Path(root) / name
 
 
 def find_inspector_reports(project: Path) -> list[Path]:
-    """JSON files written by inspect-threejs-canvas.mjs, wherever they landed."""
+    """Capture reports written by `unity_project.py capture`, wherever they landed."""
     found: list[Path] = []
     for path in _project_json_files(project):
         try:
@@ -176,16 +184,16 @@ def read_json_object(path: Path) -> dict:
 def inspect_report(report: Path, project: Path, data: dict, *, strict_paths: bool = False) -> tuple[list[str], list[str]]:
     result = data.get("result")
     if not isinstance(result, dict) or result.get("ok") is not True:
-        return [], [f"inspector {report} does not report a non-blank canvas"]
+        return [], [f"capture report {report} does not record a non-blank frame"]
     shot = data.get("screenshotPath")
     if not isinstance(shot, str) or not shot.strip():
-        return [], [f"inspector {report} has no screenshotPath"]
+        return [], [f"capture report {report} has no screenshotPath"]
     roots = [project] if strict_paths else [project, report.parent]
     _, failures = check_artifacts([shot], roots, allow_cwd=not strict_paths)
     for field in ("consoleErrors", "pageErrors"):
         errors = data.get(field, [])
         if not isinstance(errors, list) or errors:
-            failures.append(f"inspector {report} has {field}: {errors}")
+            failures.append(f"capture report {report} has {field}: {errors}")
     if failures:
         return [], failures
     metrics = result.get("metrics") or {}
@@ -199,9 +207,8 @@ def check_inspector(project: Path) -> tuple[list[str], list[str]]:
     reports = find_inspector_reports(project)
     if not reports:
         return [], [
-            "no canvas inspector JSON found under "
-            f"{project} - run `npm run inspect:canvas` or "
-            "inspect-threejs-canvas.mjs before claiming visual evidence"
+            f"no capture report found under {project} - run "
+            "`python3 Tools/unity_project.py capture` before claiming visual evidence"
         ]
 
     confirmed: list[str] = []
@@ -210,7 +217,7 @@ def check_inspector(project: Path) -> tuple[list[str], list[str]]:
         try:
             ok, bad = inspect_report(report, project, read_json_object(report))
         except (OSError, ValueError, UnicodeDecodeError) as exc:
-            ok, bad = [], [f"cannot read inspector {report}: {exc}"]
+            ok, bad = [], [f"cannot read capture report {report}: {exc}"]
         confirmed.extend(ok)
         failures.extend(bad)
 
@@ -254,7 +261,7 @@ def check_manifest(project: Path, manifest_path: Path) -> tuple[list[str], list[
         report = Path(report_name).expanduser()
         report = (report if report.is_absolute() else project / report).resolve()
         if report in reports:
-            failures.append(f"inspector report reused for multiple captures: {report}")
+            failures.append(f"capture report reused for multiple captures: {report}")
             continue
         reports.add(report)
         try:
@@ -266,7 +273,7 @@ def check_manifest(project: Path, manifest_path: Path) -> tuple[list[str], list[
                     "requestedState": state, "appliedState": state}
         mismatches = [field for field, value in expected.items() if field not in data or data[field] != value]
         if mismatches:
-            failures.append(f"inspector {report} mismatches declared capture: {', '.join(mismatches)}")
+            failures.append(f"capture report {report} mismatches declared capture: {', '.join(mismatches)}")
             continue
         ok, bad = inspect_report(report, project, data, strict_paths=True)
         confirmed.extend(ok)
@@ -283,21 +290,35 @@ def check_manifest(project: Path, manifest_path: Path) -> tuple[list[str], list[
 
 
 def check_build(project: Path) -> tuple[list[str], list[str]]:
-    dist = project / "dist"
-    if not dist.is_dir():
+    """A claimed player build needs a successful build report and the output it names."""
+    report = project / BUILD_REPORT
+    try:
+        data = read_json_object(report)
+    except (OSError, ValueError, UnicodeDecodeError):
         return [], [
-            "report claims a production build but there is no dist/ directory in "
-            f"{project}"
+            f"report claims a player build but {BUILD_REPORT} is missing or unreadable in {project} - "
+            "run `python3 Tools/unity_project.py build`"
         ]
-    entries = [p for p in dist.rglob("*") if p.is_file()]
-    if not entries:
-        return [], [f"report claims a production build but {dist} is empty"]
-    return [f"dist/ present ({len(entries)} files)"], []
+    if data.get("succeeded") is not True:
+        return [], [f"{BUILD_REPORT} records a build that did not succeed: {data.get('result') or data.get('error')}"]
+    output = data.get("outputPath")
+    if not isinstance(output, str) or not output.strip():
+        return [], [f"{BUILD_REPORT} names no outputPath"]
+    built = Path(output).expanduser()
+    built = built if built.is_absolute() else project / built
+    if built.is_dir():
+        count = sum(1 for entry in built.rglob("*") if entry.is_file())
+        if not count:
+            return [], [f"build output {output} is an empty folder"]
+        return [f"{data.get('target', 'player')} build present: {output} ({count} files)"], []
+    if built.is_file() and built.stat().st_size > 0:
+        return [f"{data.get('target', 'player')} build present: {output} ({built.stat().st_size:,} bytes)"], []
+    return [], [f"report claims a player build but its output does not exist: {output}"]
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="Verify a Three.js game report's cited evidence exists on disk."
+        description="Verify a Unity game report's cited evidence exists on disk."
     )
     parser.add_argument("project", help="game project directory")
     parser.add_argument("--manifest", help="version 1 JSON capture manifest, relative to the project or absolute")
@@ -307,13 +328,15 @@ def main() -> int:
         "(relative to the project directory unless absolute)",
     )
     parser.add_argument(
+        "--skip-captures",
         "--skip-inspector",
+        dest="skip_captures",
         action="store_true",
-        help="do not require canvas inspector output (use for non-visual work)",
+        help="do not require capture reports (use for non-visual work)",
     )
     args = parser.parse_args()
-    if args.manifest and args.skip_inspector:
-        parser.error("--manifest requires inspector verification; do not combine with --skip-inspector")
+    if args.manifest and args.skip_captures:
+        parser.error("--manifest verifies capture reports; do not combine with --skip-captures")
 
     project = Path(args.project).expanduser().resolve()
     if not project.is_dir():
@@ -362,7 +385,7 @@ def main() -> int:
         ok, bad = check_manifest(project, manifest_path)
         confirmed.extend(ok)
         failures.extend(bad)
-    elif not args.skip_inspector:
+    elif not args.skip_captures:
         print("Legacy mode checks existing files, not current-run coverage; use --manifest for capture verification.")
         ok, bad = check_inspector(project)
         confirmed.extend(ok)

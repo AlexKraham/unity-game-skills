@@ -1,295 +1,671 @@
 # Shader And Material Cookbook
 
-Concrete material, shader, and post-processing recipes. Use with `technical-art.md` (budgets, when shader work is justified) and `authoring-recipes.md` (render pipeline, lighting, fog, post).
+Concrete material, shader, and post-processing recipes. Use with `technical-art.md` (budgets, when shader work is justified) and `authoring-recipes.md` (URP asset, lighting, fog, post).
 
-Targets three.js `^0.184`; imports use the `three/addons/*` alias (maps to `examples/jsm`). Every entry lists **When**, **Cost** (draw calls / fill rate / compile), and **Read** (the rule: effects clarify gameplay, never hide missing geometry). For multi-phase combat/ability VFX, depth-softened particles, flowmap atlases, and optical impact post-passes, use `unity-aaa-vfx-builder`.
+Targets Unity 6 with URP 17; shader includes come from `Packages/com.unity.render-pipelines.universal/ShaderLibrary/`. Names were checked against URP 17.5 source. Every entry lists **When**, **Cost** (draw calls / fill rate / variants), and **Read** (the rule: effects clarify gameplay, never hide missing geometry). For multi-phase combat/ability VFX, depth-softened particles, flowmap atlases, and optical impact post-passes, use `unity-aaa-vfx-builder`.
 
-> **HDR NaN-safety rule:** Under a `HalfFloatType` `EffectComposer` + `UnrealBloomPass`, a single `NaN` pixel propagates across the blur mip chain and blacks out the entire screen. In GLSL ES 3.0, `pow(x, y)` is undefined whenever `x < 0` (or `x == 0 && y <= 0`), even for `pow(x, 2.0)`. Use `x * x` for squares, `pow(max(0.0001, x), p)` for fractional powers, and `normalize(v + vec3(1e-5))` on vectors that can collapse to zero.
+> **HDR NaN-safety rule:** With HDR on and a `Bloom` override active, one `NaN` pixel spreads through the bloom downsample chain into a large black or flickering block. In HLSL, `pow(x, y)` is undefined whenever `x < 0`, even for `pow(x, 2.0)`. Use `x * x` for squares, `pow(max(0.0001, x), p)` for fractional powers, and `SafeNormalize(v)` on vectors that can collapse to zero. The camera's `Stop NaNs` option (`UniversalAdditionalCameraData.stopNaN`) hides the symptom at the cost of a full-screen pass; fix the shader instead.
 
-## Prerequisite: Renderer And Environment Map
+## Prerequisite: HDR And Environment Reflections
 
-Metals and glossy dielectrics read as flat gray without an environment map to reflect. Set this up once before PBR materials.
+Metals and glossy dielectrics read as flat gray without an environment to reflect, and emission cannot exceed 1 without an HDR target. Set both up once before PBR materials: `HDR` on in the URP asset, `camera.allowHDR = true`, and one reflection probe rendered from the finished scene.
 
-```ts
-import * as THREE from 'three';
-import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+```csharp
+using UnityEngine;
+using UnityEngine.Rendering;
 
-renderer.outputColorSpace = THREE.SRGBColorSpace;
-renderer.toneMapping = THREE.ACESFilmicToneMapping; // simpler tone mapping for bright arcade reads
-renderer.toneMappingExposure = 1.0;
-renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
-
-// 5-line env map: neutral studio IBL, no HDR file needed.
-const pmrem = new THREE.PMREMGenerator(renderer);
-scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture; // r184: RoomEnvironment() takes no args
-scene.environmentIntensity = 1.0; // r184 global multiplier over per-material envMapIntensity
-pmrem.dispose();
+public static class EnvironmentReflection
+{
+    // Call after the large forms of the scene exist. Call probe.RenderProbe() again after a major layout change.
+    public static ReflectionProbe Build(Vector3 center, Vector3 size)
+    {
+        var probe = new GameObject("EnvironmentProbe").AddComponent<ReflectionProbe>();
+        probe.transform.position = center;
+        probe.size = size; // cover the play space
+        probe.mode = ReflectionProbeMode.Realtime;
+        probe.refreshMode = ReflectionProbeRefreshMode.ViaScripting;
+        probe.timeSlicingMode = ReflectionProbeTimeSlicingMode.NoTimeSlicing;
+        probe.resolution = 128;
+        probe.hdr = true;
+        probe.RenderProbe();
+        return probe;
+    }
+}
 ```
 
-Needed by any scene with metal, ceramic, glass, or clearcoat. Cost is one PMREM bake at startup, near-zero per frame; it lights support surfaces so hero emissive/trim still wins attention.
+Needed by any scene with metal, ceramic, glass, or clear coat. Cost is one cubemap render of the scene at startup, near-zero per frame; it lights support surfaces so hero emissive/trim still wins attention. Realtime probes render only when `Realtime Reflection Probes` is on for the active Quality level. A baked scene uses baked probes instead. Scale all reflections with `RenderSettings.reflectionIntensity`, or one probe's with `ReflectionProbe.intensity`.
 
 ## PBR Material Recipes
 
-Copy the config; tune `color` to the palette. `envMapIntensity` values assume the env map above. Use `MeshStandardMaterial` unless a `MeshPhysicalMaterial`-only feature (clearcoat, transmission, sheen) is visible during play.
+Copy the values; tune `_BaseColor` to the palette. URP Lit takes `_Smoothness`, which is `1 - roughness`. Use `Universal Render Pipeline/Lit` unless a feature only `Universal Render Pipeline/Complex Lit` has (clear coat) is visible during play. URP has no sheen or transmission lobes and no per-material reflection strength.
 
-```ts
-// Painted metal (car body, ship hull panel) — dielectric paint over metal read via clearcoat.
-new THREE.MeshPhysicalMaterial({ color: 0x1f6feb, metalness: 0.0, roughness: 0.5,
-  clearcoat: 0.9, clearcoatRoughness: 0.15, envMapIntensity: 1.0 });
+| Role | Shader | `_Metallic` | `_Smoothness` | Notes |
+| --- | --- | --- | --- | --- |
+| Painted metal (car body, ship hull panel) | Complex Lit | 0.0 | 0.5 | clear coat on, `_ClearCoatMask` 0.9, `_ClearCoatSmoothness` 0.85: paint under a glossy coat |
+| Bare brushed metal (raw steel, gun frame) | Lit | 1.0 | 0.6 | needs the reflection probe to look metallic |
+| Rubber / tire | Lit | 0.0 | 0.08 | near-black base; turn `Environment Reflections` off on the material |
+| Matte plastic (housings, crates) | Lit | 0.0 | 0.38 | muted reflection |
+| Glossy ceramic / clean hull | Lit | 0.0 | 0.88 | Complex Lit with full clear coat for a wet-look premium |
+| Emissive signal (beacon, pickup core) | Lit | 0.0 | 0.6 | `_BaseColor` near black so only the glow reads; HDR `_EmissionColor` |
+| Cloth / fabric | Lit | 0.0 | 0.1 | no sheen in URP: add the fresnel rim below at low strength for the soft edge |
 
-// Bare brushed metal (raw steel, gun frame) — needs the env map to look metallic.
-new THREE.MeshStandardMaterial({ color: 0xaeb4bd, metalness: 1.0, roughness: 0.4, envMapIntensity: 1.1 });
+Emission needs the `_EMISSION` keyword as well as the color:
 
-// Rubber / tire — near-black, no reflection, kills the env map.
-new THREE.MeshStandardMaterial({ color: 0x0a0a0b, metalness: 0.0, roughness: 0.92, envMapIntensity: 0.35 });
+```csharp
+using UnityEngine;
 
-// Matte plastic (housings, crates) — dielectric, mid roughness, muted reflection.
-new THREE.MeshStandardMaterial({ color: 0xd23b3b, metalness: 0.0, roughness: 0.62, envMapIntensity: 0.6 });
+public static class MaterialSetup
+{
+    static readonly int EmissionColor = Shader.PropertyToID("_EmissionColor");
 
-// Glossy ceramic / clean hull — sharp reflection, add clearcoat for wet-look premium.
-new THREE.MeshPhysicalMaterial({ color: 0xf5f5f5, metalness: 0.0, roughness: 0.12,
-  clearcoat: 1.0, clearcoatRoughness: 0.05, envMapIntensity: 1.0 });
-
-// Emissive signal (beacon, pickup core) — dark base so only the glow reads; >1 intensity feeds bloom.
-new THREE.MeshStandardMaterial({ color: 0x101010, emissive: 0x18e0ff, emissiveIntensity: 2.5,
-  metalness: 0.0, roughness: 0.4 });
-
-// Cloth / fabric — high roughness + sheen for the soft edge highlight.
-new THREE.MeshPhysicalMaterial({ color: 0x3a4a6b, metalness: 0.0, roughness: 0.9,
-  sheen: 1.0, sheenRoughness: 0.5, sheenColor: new THREE.Color(0x8899bb), envMapIntensity: 0.5 });
+    public static void SetEmission(Material material, Color color, float intensity)
+    {
+        material.EnableKeyword("_EMISSION");
+        // URP's material inspector switches _EMISSION off again when this flag still says "emissive is black".
+        material.globalIlluminationFlags = MaterialGlobalIlluminationFlags.BakedEmissive;
+        material.SetColor(EmissionColor, color * intensity); // above 1 feeds bloom
+    }
+}
 ```
 
-**Read:** separate roles by roughness/metalness contrast (matte vs glossy, metal vs plastic), not hue alone.
+Start the intensity around 2-4 and check the result in a capture: only channels that end above the bloom threshold glow. In a build the `_EMISSION` variant exists only if a material asset uses it, so clone an emissive template (`authoring-recipes.md`).
+
+**Read:** separate roles by smoothness/metallic contrast (matte vs glossy, metal vs plastic), not hue alone.
 
 ### Glass: real vs fake
 
-```ts
-// REAL refractive glass — MeshPhysicalMaterial transmission.
-new THREE.MeshPhysicalMaterial({ metalness: 0.0, roughness: 0.05, transmission: 1.0,
-  thickness: 0.5, ior: 1.5, envMapIntensity: 1.0 });
+URP has no transmission. Refraction means sampling the opaque color texture behind the surface, in a transparent shader built on the unlit skeleton below:
+
+```hlsl
+#include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/DeclareOpaqueTexture.hlsl"
+
+// In the fragment function; normalWS is an interpolated world normal, _Refraction about 0.02.
+float2 screenUV = GetNormalizedScreenSpaceUV(input.positionCS);
+float3 normalVS = TransformWorldToViewNormal(SafeNormalize(input.normalWS), true);
+half3 behind = SampleSceneColor(screenUV + normalVS.xy * _Refraction);
 ```
 
-- **When:** one or two hero surfaces (cockpit canopy, potion vial) at close range.
-- **Cost:** high. Each transmissive material triggers an extra scene render into a transmission buffer every frame; fill-rate heavy and multiplies with resolution. Never use on repeated/instanced props.
+- **When:** one or two hero surfaces (cockpit canopy, potion vial) at close range. In Shader Graph the same thing is the `Scene Color` node on a transparent graph.
+- **Cost:** high. It needs `Opaque Texture` on in the URP asset, which copies the opaque color buffer for every camera each frame, and the surface cannot refract other transparent objects. Never use on repeated/instanced props.
 - **Read:** refraction must not smear the hazard behind it into unreadability.
 
-```ts
-// CHEAP fake glass — no transmission buffer. Use for repeated windows, visors, shields.
-new THREE.MeshPhysicalMaterial({ color: 0x88ccff, metalness: 0.0, roughness: 0.1,
-  transparent: true, opacity: 0.25, clearcoat: 1.0, envMapIntensity: 1.5, depthWrite: false });
+Cheap fake glass is a transparent URP Lit material: Surface Type `Transparent`, Blending Mode `Alpha`, `Preserve Specular Lighting` on, `_BaseColor` alpha about 0.25, `_Smoothness` 0.9. Author it as a material asset and clone it; the surface type is a set of properties, keywords, and a render queue that the inspector writes together.
+
+- **Cost:** one transparent draw call, no extra render target, no depth write. Add the fresnel rim below for a readable edge.
+
+## Choosing The Shader Route
+
+- **URP Lit as it is** covers base color, metallic/smoothness, normal, occlusion, emission, and detail maps, with every pass, lightmaps, probes, and LOD cross-fade handled. Use it until a surface needs behavior it does not have.
+- **Shader Graph** (URP Lit or Unlit target) generates every pass and stays SRP Batcher compatible. Prefer it when a person edits shaders in the editor or the project already has graphs. A `.shadergraph` file is a serialized graph, not text to write by hand, so code-first work uses the next route.
+- **Hand-written HLSL** gives full control and makes you own the passes. The two skeletons below are the starting files; the recipes after them are edits to the lit one.
+
+Rules that keep hand-written shaders correct and cheap:
+
+- **SRP Batcher:** every material property sits in one `CBUFFER_START(UnityPerMaterial)` block that is identical in all passes; textures and samplers stay outside it. The shader's Inspector states whether it is SRP Batcher compatible.
+- **Passes:** a shader with only a forward pass casts no shadow and is missing from the depth prepass. A recipe that moves vertices or discards pixels must do the same in `ShadowCaster` and `DepthOnly`, or the shadow and depth keep the old shape.
+- **Animating:** `_Time.y` is seconds and needs no script. State (charge, dissolve progress) is a material property: set it on `renderer.material` for the one object in transition and destroy that instance afterward, or use a `MaterialPropertyBlock` and accept that the renderer leaves the SRP Batcher while it is set.
+- **Variants:** a keyword added with `shader_feature` ships only if a material asset in the build enables it.
+
+### Unlit skeleton
+
+Fogged color and texture, nothing else. No `LightMode` tag: URP draws such a pass with the opaque or transparent objects according to the queue.
+
+```hlsl
+Shader "Game/Unlit"
+{
+    Properties
+    {
+        [MainTexture] _BaseMap("Base Map", 2D) = "white" {}
+        [MainColor] _BaseColor("Base Color", Color) = (1, 1, 1, 1)
+    }
+
+    SubShader
+    {
+        Tags { "RenderPipeline" = "UniversalPipeline" "RenderType" = "Opaque" "Queue" = "Geometry" }
+
+        Pass
+        {
+            Name "Unlit"
+
+            HLSLPROGRAM
+            #pragma vertex Vert
+            #pragma fragment Frag
+            #pragma multi_compile_instancing
+            #include_with_pragmas "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Fog.hlsl"
+            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
+
+            TEXTURE2D(_BaseMap);
+            SAMPLER(sampler_BaseMap);
+
+            CBUFFER_START(UnityPerMaterial)
+                float4 _BaseMap_ST;
+                half4 _BaseColor;
+            CBUFFER_END
+
+            struct Attributes
+            {
+                float4 positionOS : POSITION;
+                float2 uv         : TEXCOORD0;
+                UNITY_VERTEX_INPUT_INSTANCE_ID
+            };
+
+            struct Varyings
+            {
+                float4 positionCS : SV_POSITION;
+                float2 uv         : TEXCOORD0;
+                float3 positionWS : TEXCOORD1;
+                half fogFactor    : TEXCOORD2;
+                UNITY_VERTEX_INPUT_INSTANCE_ID
+            };
+
+            Varyings Vert(Attributes input)
+            {
+                Varyings output = (Varyings)0;
+                UNITY_SETUP_INSTANCE_ID(input);
+                UNITY_TRANSFER_INSTANCE_ID(input, output);
+
+                VertexPositionInputs positions = GetVertexPositionInputs(input.positionOS.xyz);
+                output.positionCS = positions.positionCS;
+                output.positionWS = positions.positionWS;
+                output.uv = TRANSFORM_TEX(input.uv, _BaseMap);
+                output.fogFactor = ComputeFogFactor(positions.positionCS.z);
+                return output;
+            }
+
+            half4 Frag(Varyings input) : SV_Target
+            {
+                UNITY_SETUP_INSTANCE_ID(input);
+                half4 color = SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, input.uv) * _BaseColor;
+                color.rgb = MixFog(color.rgb, InitializeInputDataFog(float4(input.positionWS, 1.0), input.fogFactor));
+                return color;
+            }
+            ENDHLSL
+        }
+    }
+}
 ```
 
-- **Cost:** one transparent draw call, no extra render target. Add the fresnel rim below for a readable edge.
+For a transparent variant set `"RenderType" = "Transparent" "Queue" = "Transparent"` and add `Blend SrcAlpha OneMinusSrcAlpha` and `ZWrite Off` to the pass.
 
-## onBeforeCompile Patterns
+### Lit skeleton
 
-Inject GLSL into stock materials to keep PBR lighting for free. Rules that make this safe with shared materials:
+URP's PBR lighting (`UniversalFragmentPBR`) on a surface you fill in, with the passes an opaque shadow-casting object needs. `DisplaceOS` and `ClipSurface` are the two hooks every pass calls; the marked line in the forward fragment is the third.
 
-- **Cache key:** any material whose `onBeforeCompile` injects code MUST set `customProgramCacheKey` returning a string unique to that injection. Without it three can hand back a cached program compiled from a different (un-injected) material of the same type, silently dropping your code.
-- **Sharing:** `onBeforeCompile` runs once per compiled program. Reuse one material instance across meshes and its uniforms update once for all. For per-object variation, use separate material instances (same cache key → program is still reused) or drive it from `instanceMatrix` / `instanceColor`.
-- **Animating uniforms:** `onBeforeCompile` fires once, so stash the shader (`material.userData.shader = shader`) and write the uniform each frame: `if (m.userData.shader) m.userData.shader.uniforms.uTime.value = t;`. The snippets below use this pattern.
+```hlsl
+Shader "Game/LitSurface"
+{
+    Properties
+    {
+        [MainTexture] _BaseMap("Base Map", 2D) = "white" {}
+        [MainColor] _BaseColor("Base Color", Color) = (1, 1, 1, 1)
+        _Metallic("Metallic", Range(0, 1)) = 0
+        _Smoothness("Smoothness", Range(0, 1)) = 0.5
+        [HDR] _EmissionColor("Emission", Color) = (0, 0, 0, 1)
+    }
+
+    SubShader
+    {
+        Tags { "RenderPipeline" = "UniversalPipeline" "RenderType" = "Opaque" "Queue" = "Geometry" }
+
+        HLSLINCLUDE
+        #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
+
+        TEXTURE2D(_BaseMap);
+        SAMPLER(sampler_BaseMap);
+
+        CBUFFER_START(UnityPerMaterial)
+            float4 _BaseMap_ST;
+            half4 _BaseColor;
+            half _Metallic;
+            half _Smoothness;
+            half4 _EmissionColor;
+        CBUFFER_END
+
+        struct Attributes
+        {
+            float4 positionOS : POSITION;
+            float3 normalOS   : NORMAL;
+            float2 uv         : TEXCOORD0;
+            UNITY_VERTEX_INPUT_INSTANCE_ID
+        };
+
+        // Hook: object-space vertex motion, shared by every pass.
+        float3 DisplaceOS(float3 positionOS)
+        {
+            return positionOS;
+        }
+
+        // Hook: pixel rejection, shared by every pass.
+        void ClipSurface(float3 positionOS)
+        {
+        }
+        ENDHLSL
+
+        Pass
+        {
+            Name "ForwardLit"
+            Tags { "LightMode" = "UniversalForward" }
+
+            HLSLPROGRAM
+            #pragma vertex Vert
+            #pragma fragment Frag
+
+            #pragma multi_compile _ _MAIN_LIGHT_SHADOWS _MAIN_LIGHT_SHADOWS_CASCADE _MAIN_LIGHT_SHADOWS_SCREEN
+            #pragma multi_compile _ _ADDITIONAL_LIGHTS
+            #pragma multi_compile_fragment _ _ADDITIONAL_LIGHT_SHADOWS
+            #pragma multi_compile_fragment _ _SHADOWS_SOFT _SHADOWS_SOFT_LOW _SHADOWS_SOFT_MEDIUM _SHADOWS_SOFT_HIGH
+            #pragma multi_compile_fragment _ _REFLECTION_PROBE_BLENDING
+            #pragma multi_compile_fragment _ _REFLECTION_PROBE_BOX_PROJECTION
+            #pragma multi_compile_fragment _ _REFLECTION_PROBE_ATLAS
+            #pragma multi_compile _ _CLUSTER_LIGHT_LOOP
+            #pragma multi_compile_instancing
+            #include_with_pragmas "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Fog.hlsl"
+
+            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
+
+            struct Varyings
+            {
+                float4 positionCS : SV_POSITION;
+                float2 uv         : TEXCOORD0;
+                float3 positionWS : TEXCOORD1;
+                float3 normalWS   : TEXCOORD2;
+                float3 positionOS : TEXCOORD3;
+                half fogFactor    : TEXCOORD4;
+                UNITY_VERTEX_INPUT_INSTANCE_ID
+            };
+
+            Varyings Vert(Attributes input)
+            {
+                Varyings output = (Varyings)0;
+                UNITY_SETUP_INSTANCE_ID(input);
+                UNITY_TRANSFER_INSTANCE_ID(input, output);
+
+                float3 positionOS = DisplaceOS(input.positionOS.xyz);
+                VertexPositionInputs positions = GetVertexPositionInputs(positionOS);
+                VertexNormalInputs normals = GetVertexNormalInputs(input.normalOS);
+
+                output.positionCS = positions.positionCS;
+                output.positionWS = positions.positionWS;
+                output.normalWS = normals.normalWS;
+                output.positionOS = positionOS;
+                output.uv = TRANSFORM_TEX(input.uv, _BaseMap);
+                output.fogFactor = ComputeFogFactor(positions.positionCS.z);
+                return output;
+            }
+
+            half4 Frag(Varyings input) : SV_Target
+            {
+                UNITY_SETUP_INSTANCE_ID(input);
+                ClipSurface(input.positionOS);
+
+                half4 base = SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, input.uv) * _BaseColor;
+
+                SurfaceData surface = (SurfaceData)0;
+                surface.albedo = base.rgb;
+                surface.metallic = _Metallic;
+                surface.smoothness = _Smoothness;
+                surface.normalTS = half3(0, 0, 1);
+                surface.emission = _EmissionColor.rgb;
+                surface.occlusion = 1;
+                surface.alpha = 1;
+
+                InputData inputData = (InputData)0;
+                inputData.positionWS = input.positionWS;
+                inputData.positionCS = input.positionCS;
+                inputData.normalWS = NormalizeNormalPerPixel(input.normalWS);
+                inputData.viewDirectionWS = GetWorldSpaceNormalizeViewDir(input.positionWS);
+            #if defined(MAIN_LIGHT_CALCULATE_SHADOWS)
+                inputData.shadowCoord = TransformWorldToShadowCoord(input.positionWS);
+            #endif
+                inputData.fogCoord = InitializeInputDataFog(float4(input.positionWS, 1.0), input.fogFactor);
+                inputData.bakedGI = SampleSH(inputData.normalWS);
+                inputData.normalizedScreenSpaceUV = GetNormalizedScreenSpaceUV(input.positionCS);
+                inputData.shadowMask = half4(1, 1, 1, 1);
+
+                // Hook: change `surface` here. The recipes below add to surface.emission.
+
+                half4 color = UniversalFragmentPBR(inputData, surface);
+                color.rgb = MixFog(color.rgb, inputData.fogCoord);
+                return half4(color.rgb, 1);
+            }
+            ENDHLSL
+        }
+
+        Pass
+        {
+            Name "ShadowCaster"
+            Tags { "LightMode" = "ShadowCaster" }
+
+            ZWrite On
+            ZTest LEqual
+            ColorMask 0
+
+            HLSLPROGRAM
+            #pragma vertex Vert
+            #pragma fragment Frag
+            #pragma multi_compile_instancing
+            #pragma multi_compile_vertex _ _CASTING_PUNCTUAL_LIGHT_SHADOW
+
+            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Shadows.hlsl"
+
+            // Set by URP while it renders a shadow map.
+            float3 _LightDirection;
+            float3 _LightPosition;
+
+            struct Varyings
+            {
+                float4 positionCS : SV_POSITION;
+                float3 positionOS : TEXCOORD0;
+                UNITY_VERTEX_INPUT_INSTANCE_ID
+            };
+
+            Varyings Vert(Attributes input)
+            {
+                Varyings output = (Varyings)0;
+                UNITY_SETUP_INSTANCE_ID(input);
+                UNITY_TRANSFER_INSTANCE_ID(input, output);
+
+                float3 positionOS = DisplaceOS(input.positionOS.xyz);
+                float3 positionWS = TransformObjectToWorld(positionOS);
+                float3 normalWS = TransformObjectToWorldNormal(input.normalOS);
+            #if _CASTING_PUNCTUAL_LIGHT_SHADOW
+                float3 lightDirectionWS = normalize(_LightPosition - positionWS);
+            #else
+                float3 lightDirectionWS = _LightDirection;
+            #endif
+                float4 positionCS = TransformWorldToHClip(ApplyShadowBias(positionWS, normalWS, lightDirectionWS));
+                output.positionCS = ApplyShadowClamping(positionCS);
+                output.positionOS = positionOS;
+                return output;
+            }
+
+            half4 Frag(Varyings input) : SV_Target
+            {
+                UNITY_SETUP_INSTANCE_ID(input);
+                ClipSurface(input.positionOS);
+                return 0;
+            }
+            ENDHLSL
+        }
+
+        Pass
+        {
+            Name "DepthOnly"
+            Tags { "LightMode" = "DepthOnly" }
+
+            ZWrite On
+            ColorMask R
+
+            HLSLPROGRAM
+            #pragma vertex Vert
+            #pragma fragment Frag
+            #pragma multi_compile_instancing
+
+            struct Varyings
+            {
+                float4 positionCS : SV_POSITION;
+                float3 positionOS : TEXCOORD0;
+                UNITY_VERTEX_INPUT_INSTANCE_ID
+            };
+
+            Varyings Vert(Attributes input)
+            {
+                Varyings output = (Varyings)0;
+                UNITY_SETUP_INSTANCE_ID(input);
+                UNITY_TRANSFER_INSTANCE_ID(input, output);
+
+                float3 positionOS = DisplaceOS(input.positionOS.xyz);
+                output.positionCS = TransformObjectToHClip(positionOS);
+                output.positionOS = positionOS;
+                return output;
+            }
+
+            half Frag(Varyings input) : SV_Target
+            {
+                UNITY_SETUP_INSTANCE_ID(input);
+                ClipSurface(input.positionOS);
+                return input.positionCS.z;
+            }
+            ENDHLSL
+        }
+    }
+}
+```
+
+What it leaves out, on purpose: lightmaps and light probe volumes (ambient comes from the ambient probe or the object's light probes), a `DepthNormals` pass (add one, modeled on URP's `Shaders/DepthNormalsPass.hlsl`, when the renderer runs SSAO or anything else that reads the camera normals texture), the G-buffer pass the Deferred path needs, per-vertex additional lights, light cookies, rendering layers, LOD cross-fade, XR, and the DOTS instancing variants URP Lit declares through `ShaderLibrary/DOTS.hlsl` (so do not count on the GPU Resident Drawer for these objects). A surface that needs those is a case for URP Lit or Shader Graph.
+
+## Surface Recipes
+
+Each recipe adds properties, the matching `UnityPerMaterial` fields, and code at one of the lit skeleton's hooks.
 
 ### (a) Fresnel rim glow
 
-`vNormal` and `vViewPosition` (both view space) exist in the Standard/Physical fragment shader; `saturate` is defined in `<common>`.
+```hlsl
+// Properties
+[HDR] _RimColor("Rim Color", Color) = (0.2, 0.8, 1, 1)
+_RimPower("Rim Power", Range(0.5, 8)) = 3
 
-```ts
-material.onBeforeCompile = (shader) => {
-  shader.uniforms.uRimColor = { value: new THREE.Color(0x33ccff) };
-  shader.uniforms.uRimPower = { value: 3.0 };
-  shader.uniforms.uRimStrength = { value: 1.5 };
-  shader.fragmentShader =
-    'uniform vec3 uRimColor;\nuniform float uRimPower;\nuniform float uRimStrength;\n' +
-    shader.fragmentShader.replace(
-      '#include <emissivemap_fragment>',
-      `#include <emissivemap_fragment>
-       float fres = pow(max(0.0001, 1.0 - saturate(dot(normalize(vNormal + vec3(1e-5)), normalize(vViewPosition + vec3(1e-5))))), uRimPower);
-       totalEmissiveRadiance += uRimColor * fres * uRimStrength;`
-    );
-};
-material.customProgramCacheKey = () => 'fresnel-rim';
+// UnityPerMaterial
+half4 _RimColor;
+half _RimPower;
+
+// ForwardLit fragment hook
+half rim = 1.0 - saturate(dot(inputData.normalWS, inputData.viewDirectionWS));
+surface.emission += _RimColor.rgb * pow(max(0.0001, rim), _RimPower);
 ```
 
-- **When:** shields, cloak/invuln states, silhouette separation from a busy background.
+- **When:** shields, cloak/invuln states, silhouette separation from a busy background. Shader Graph: `Fresnel Effect` times a color into Emission.
 - **Cost:** a few ALU ops, no extra passes.
 - **Read:** the rim marks a state change; keep base color readable when the rim is off.
 
 ### (b) Scrolling emissive panels
 
-Inject a private UV varying so it works without a map assigned.
+```hlsl
+// Properties
+[HDR] _PanelColor("Panel Color", Color) = (0.1, 0.9, 1, 1)
+_PanelSpeed("Panel Speed", Float) = 0.5
 
-```ts
-material.onBeforeCompile = (shader) => {
-  shader.uniforms.uTime = { value: 0 };
-  shader.uniforms.uPanelColor = { value: new THREE.Color(0x18e0ff) };
-  material.userData.shader = shader;
-  shader.vertexShader = 'varying vec2 vCookUv;\n' + shader.vertexShader.replace(
-    '#include <begin_vertex>', '#include <begin_vertex>\n vCookUv = uv;');
-  shader.fragmentShader =
-    'uniform float uTime;\nuniform vec3 uPanelColor;\nvarying vec2 vCookUv;\n' +
-    shader.fragmentShader.replace(
-      '#include <emissivemap_fragment>',
-      `#include <emissivemap_fragment>
-       float scroll = fract(vCookUv.y * 6.0 - uTime * 0.5);
-       float band = smoothstep(0.46, 0.5, scroll) * smoothstep(0.54, 0.5, scroll);
-       totalEmissiveRadiance += uPanelColor * band * 2.0;`
-    );
-};
-material.customProgramCacheKey = () => 'scroll-emissive';
+// UnityPerMaterial
+half4 _PanelColor;
+half _PanelSpeed;
+
+// ForwardLit fragment hook
+half scroll = frac(input.uv.y * 6.0 - _Time.y * _PanelSpeed);
+half band = smoothstep(0.46, 0.5, scroll) * (1.0 - smoothstep(0.5, 0.54, scroll));
+surface.emission += _PanelColor.rgb * band;
 ```
 
-- **When:** energy conduits, reactor walls, loading/charge bars, boost lanes.
-- **Cost:** one `fract`/`smoothstep`, no textures.
-- **Read:** scroll direction/speed should encode state (charging up, draining down).
+- **When:** energy conduits, reactor walls, loading/charge bars, boost lanes. Shader Graph: `Time` and UV into `Fraction`, two `Smoothstep` nodes, into Emission.
+- **Cost:** one `frac` and two `smoothstep`, no textures.
+- **Read:** scroll direction/speed should encode state (charging up, draining down); set `_PanelSpeed` from the state, including its sign.
 
 ### (c) Wind sway (foliage / flags)
 
-`transformed` is object space and displaced before `<project_vertex>` applies `instanceMatrix`, so read the instance translation column for per-instance phase. Assumes model origin at the base, up = +Y.
+Replace the body of `DisplaceOS`, so the forward, shadow, and depth passes move together. Assumes the model origin at the base, up = +Y.
 
-```ts
-material.onBeforeCompile = (shader) => {
-  shader.uniforms.uTime = { value: 0 };
-  material.userData.shader = shader;
-  shader.vertexShader = 'uniform float uTime;\n' + shader.vertexShader.replace(
-    '#include <begin_vertex>',
-    `#include <begin_vertex>
-     #ifdef USE_INSTANCING
-       float phase = instanceMatrix[3].x + instanceMatrix[3].z; // instance world offset
-     #else
-       float phase = 0.0;
-     #endif
-     float h = max(position.y, 0.0); // base stays planted, tips move most
-     transformed.x += sin(uTime * 1.5 + phase) * 0.08 * h;
-     transformed.z += cos(uTime * 1.1 + phase) * 0.05 * h;`
-  );
-};
-material.customProgramCacheKey = () => 'wind-sway';
+```hlsl
+// Properties
+_SwayAmount("Sway Amount", Range(0, 0.3)) = 0.08
+
+// UnityPerMaterial
+half _SwayAmount;
+
+// HLSLINCLUDE: replaces DisplaceOS
+float3 DisplaceOS(float3 positionOS)
+{
+    float3 originWS = TransformObjectToWorld(float3(0, 0, 0));
+    float phase = originWS.x + originWS.z; // each object or instance sways on its own beat
+    float height = max(positionOS.y, 0.0);  // base stays planted, tips move most
+    positionOS.x += sin(_Time.y * 1.5 + phase) * _SwayAmount * height;
+    positionOS.z += cos(_Time.y * 1.1 + phase) * _SwayAmount * 0.6 * height;
+    return positionOS;
+}
 ```
 
-- **When:** grass cards, banners, antennae, kelp — background life, not gameplay geometry.
-- **Cost:** two trig ops per vertex; free on an `InstancedMesh`.
-- **Read:** sway is ambient motion; never move collidable/interactable geometry with it.
+- **When:** grass cards, banners, antennae, kelp — background life, not gameplay geometry. Shader Graph: `Position` (Object) plus a `Time`-driven sine into the Vertex Position block.
+- **Cost:** two trig ops per vertex, in three passes; no CPU work per instance.
+- **Read:** sway is ambient motion; never move collidable/interactable geometry with it. Do not static-batch or merge swaying meshes: merged vertices lose their own origin and height.
 
 ### (d) Dissolve / spawn
 
-Threshold-discard with a glowing edge. Inject a local-position varying and a hash; drive `uProgress` 0→1 to despawn, 1→0 to spawn.
+Threshold-discard with a glowing edge. Drive `_Dissolve` 0→1 to despawn, 1→0 to spawn. The discard goes in `ClipSurface`, so the shadow dissolves with the object.
 
-```ts
-material.onBeforeCompile = (shader) => {
-  shader.uniforms.uProgress = { value: 0 };
-  shader.uniforms.uEdgeColor = { value: new THREE.Color(0xff6a00) };
-  material.userData.shader = shader;
-  shader.vertexShader = 'varying vec3 vDisPos;\n' + shader.vertexShader.replace(
-    '#include <begin_vertex>', '#include <begin_vertex>\n vDisPos = position;');
-  shader.fragmentShader =
-    `uniform float uProgress;\nuniform vec3 uEdgeColor;\nvarying vec3 vDisPos;
-     float hash13(vec3 p){ p = fract(p * 0.1031); p += dot(p, p.yzx + 33.33); return fract((p.x + p.y) * p.z); }\n` +
-    shader.fragmentShader.replace(
-      '#include <dithering_fragment>',
-      `float n = hash13(floor(vDisPos * 12.0));
-       if (n < uProgress) discard;
-       float edge = smoothstep(uProgress, uProgress + 0.08, n);
-       gl_FragColor.rgb += uEdgeColor * (1.0 - edge) * 3.0; // post-tonemap add feeds bloom
-       #include <dithering_fragment>`
-    );
-};
-material.customProgramCacheKey = () => 'dissolve';
+```hlsl
+// Properties
+_Dissolve("Dissolve", Range(0, 1)) = 0
+[HDR] _DissolveEdgeColor("Dissolve Edge", Color) = (3, 1.2, 0, 1)
+
+// UnityPerMaterial
+half _Dissolve;
+half4 _DissolveEdgeColor;
+
+// HLSLINCLUDE: add Hash13 and replace ClipSurface
+float Hash13(float3 p)
+{
+    p = frac(p * 0.1031);
+    p += dot(p, p.yzx + 33.33);
+    return frac((p.x + p.y) * p.z);
+}
+
+void ClipSurface(float3 positionOS)
+{
+    clip(Hash13(floor(positionOS * 12.0)) - _Dissolve);
+}
+
+// ForwardLit fragment hook
+half cell = Hash13(floor(input.positionOS * 12.0));
+half edge = 1.0 - smoothstep(_Dissolve, _Dissolve + 0.08, cell);
+surface.emission += _DissolveEdgeColor.rgb * edge * step(0.001, _Dissolve);
 ```
 
-- **When:** enemy death, teleport-in, pickup spawn, object streaming.
-- **Cost:** one hash + `discard` (discard disables early-Z; keep it to spawning objects, not the whole scene).
+- **When:** enemy death, teleport-in, pickup spawn, object streaming. Shader Graph: `Simple Noise` into Alpha Clip Threshold with Alpha Clipping on, plus a `Smoothstep` edge into Emission.
+- **Cost:** one hash and a `clip` (clipping disables early depth rejection; keep it on spawning objects, not the whole scene). Give the dissolving object its own material instance for the transition and return it to the shared material when done.
 - **Read:** the edge color/direction telegraphs the event — spawn vs destroy must look different.
 
-## Gradient Sky Dome
+## Gradient Sky
 
-Cheaper than a cubemap for stylized scenes: a `BackSide` sphere with a top/horizon lerp plus a sun disc and halo.
+Cheaper than a cubemap for stylized scenes: a skybox shader with a top/horizon blend plus a sun disc and halo. Unity draws the skybox behind everything; there is no dome mesh to build.
 
-```ts
-const skyUniforms = {
-  uTop:      { value: new THREE.Color(0x3a6fb0) },
-  uHorizon:  { value: new THREE.Color(0xcfe4f5) },
-  uSunColor: { value: new THREE.Color(0xfff2cc) },
-  uSunDir:   { value: new THREE.Vector3(0.4, 0.28, 0.6).normalize() },
-};
-const sky = new THREE.Mesh(
-  new THREE.SphereGeometry(500, 32, 16),
-  new THREE.ShaderMaterial({
-    side: THREE.BackSide, depthWrite: false, uniforms: skyUniforms,
-    vertexShader: `varying vec3 vDir;
-      void main(){ vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
-    fragmentShader: `varying vec3 vDir;
-      uniform vec3 uTop, uHorizon, uSunColor, uSunDir;
-      void main(){
-        float h = clamp(vDir.y * 0.5 + 0.5, 0.0, 1.0);
-        vec3 col = mix(uHorizon, uTop, pow(max(0.0001, h), 0.6));
-        float d = clamp(dot(normalize(vDir + vec3(1e-5)), normalize(uSunDir + vec3(1e-5))), 0.0, 1.0);
-        col += uSunColor * (pow(max(0.0001, d), 800.0) + pow(max(0.0001, d), 8.0) * 0.25); // disc + halo
-        gl_FragColor = vec4(col, 1.0);
-      }`,
-  })
-);
-sky.frustumCulled = false;
-scene.add(sky);
+```hlsl
+Shader "Game/GradientSky"
+{
+    Properties
+    {
+        _TopColor("Top", Color) = (0.23, 0.44, 0.69, 1)
+        _HorizonColor("Horizon", Color) = (0.81, 0.89, 0.96, 1)
+        [HDR] _SunColor("Sun", Color) = (1, 0.95, 0.8, 1)
+        _SunDirection("Direction To Sun", Vector) = (0.4, 0.28, 0.6, 0)
+    }
+
+    SubShader
+    {
+        Tags { "RenderPipeline" = "UniversalPipeline" "Queue" = "Background" "RenderType" = "Background" "PreviewType" = "Skybox" }
+        Cull Off
+        ZWrite Off
+
+        Pass
+        {
+            HLSLPROGRAM
+            #pragma vertex Vert
+            #pragma fragment Frag
+            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
+
+            CBUFFER_START(UnityPerMaterial)
+                half4 _TopColor;
+                half4 _HorizonColor;
+                half4 _SunColor;
+                float4 _SunDirection;
+            CBUFFER_END
+
+            struct Attributes
+            {
+                float4 positionOS : POSITION;
+            };
+
+            struct Varyings
+            {
+                float4 positionCS : SV_POSITION;
+                float3 direction  : TEXCOORD0;
+            };
+
+            Varyings Vert(Attributes input)
+            {
+                Varyings output;
+                output.positionCS = TransformObjectToHClip(input.positionOS.xyz);
+                output.direction = input.positionOS.xyz; // skybox vertices are view directions
+                return output;
+            }
+
+            half4 Frag(Varyings input) : SV_Target
+            {
+                float3 direction = SafeNormalize(input.direction);
+                float height = saturate(direction.y * 0.5 + 0.5);
+                float3 color = lerp(_HorizonColor.rgb, _TopColor.rgb, pow(max(0.0001, height), 0.6));
+                float sun = saturate(dot(direction, SafeNormalize(_SunDirection.xyz)));
+                color += _SunColor.rgb * (pow(max(0.0001, sun), 800.0) + pow(max(0.0001, sun), 8.0) * 0.25); // disc + halo
+                return half4(color, 1);
+            }
+            ENDHLSL
+        }
+    }
+}
 ```
+
+Assign a material using it to `RenderSettings.skybox`, and set `_SunDirection` to `-keyLight.transform.forward` when the key light moves.
 
 - **When:** any stylized outdoor scene without a photographic backdrop.
 - **Cost:** one draw call, no cubemap textures, no mips.
-- **Read:** a raw `ShaderMaterial` bypasses tone mapping and sRGB conversion — author colors in display space; if the scene runs ACES, nudge them brighter. Keep horizon value distinct from hazards silhouetted against it.
+- **Read:** the sky renders into the HDR target before post-processing, so it is tone-mapped with the scene and a sun brighter than the bloom threshold blooms; choose that on purpose. Ambient light does not follow a new skybox by itself in a scene built from code: set the trilight ambient colors to match the sky, or keep ambient mode on Skybox and call `DynamicGI.UpdateEnvironment()` after assigning it. Keep horizon value distinct from hazards silhouetted against it.
 
-## Post-Processing Chain
+## Post-Processing Through A Volume
 
-Finishing pass only. **Always pass an explicit `HalfFloatType` render target to `EffectComposer`** — default `new EffectComposer(renderer)` allocates an 8-bit `UnsignedByteType` buffer that clamps HDR `emissiveIntensity > 1.0` to `1.0` before `UnrealBloomPass` sees it, breaking selective bloom. Place `OutputPass` before display-space overlays (vignette, optical impact frames) so tone mapping and sRGB conversion happen once on the HDR scene.
+Finishing pass only. URP runs post-processing itself, from the overrides on `Volume` components; there is no pass chain to build or order. Three things must be true for selective bloom: `HDR` on in the URP asset, post-processing on for the camera, and a bloom threshold above 1 so that only HDR-hot pixels pass it.
 
-```ts
-import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
-import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
-import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
-import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+```csharp
+using UnityEngine;
+using UnityEngine.Rendering;
+using UnityEngine.Rendering.Universal;
 
-// Explicit HalfFloatType MSAA target preserves HDR > 1.0 values for selective bloom.
-const hdrTarget = new THREE.WebGLRenderTarget(innerWidth, innerHeight, {
-  type: THREE.HalfFloatType,
-  samples: renderer.capabilities.isWebGL2 ? 4 : 0,
-});
-const composer = new EffectComposer(renderer, hdrTarget);
-composer.setPixelRatio(Math.min(devicePixelRatio, 2));
-composer.addPass(new RenderPass(scene, camera));
+public static class RenderSetup
+{
+    public static Volume Build(Camera camera)
+    {
+        camera.allowHDR = true;
+        camera.GetUniversalAdditionalCameraData().renderPostProcessing = true;
 
-// UnrealBloomPass(resolution, strength, radius, threshold)
-const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight),
-  0.38,  // strength: 0.25-0.5
-  0.28,  // radius: 0.2-0.35 (tight halo keeps graphic edges crisp)
-  1.05); // threshold > 1.0: ONLY true HDR emissives bloom, never white walls/skies
-composer.addPass(bloom);
+        var volume = new GameObject("GlobalVolume").AddComponent<Volume>();
+        volume.isGlobal = true;
+        var profile = ScriptableObject.CreateInstance<VolumeProfile>();
+        volume.sharedProfile = profile;
 
-composer.addPass(new OutputPass()); // Tone mapping + sRGB on the HDR buffer
+        var tonemapping = profile.Add<Tonemapping>();
+        tonemapping.mode.Override(TonemappingMode.ACES); // Neutral for bright arcade reads
 
-const VignetteShader = {
-  uniforms: { tDiffuse: { value: null }, uStrength: { value: 0.35 }, uSize: { value: 0.78 } },
-  vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
-  fragmentShader: `uniform sampler2D tDiffuse; uniform float uStrength, uSize; varying vec2 vUv;
-    void main(){
-      vec4 c = texture2D(tDiffuse, vUv);
-      float d = distance(vUv, vec2(0.5));
-      c.rgb *= mix(1.0, smoothstep(uSize, uSize - 0.45, d), uStrength);
-      gl_FragColor = c;
-    }`,
-};
-composer.addPass(new ShaderPass(VignetteShader)); // Display-space finishing pass
+        var bloom = profile.Add<Bloom>();
+        bloom.threshold.Override(1.1f); // above 1: only HDR emission blooms, never white walls or skies
+        bloom.intensity.Override(0.6f); // 0.3-1.0
+        bloom.scatter.Override(0.5f);   // 0.4-0.65: a tight halo keeps graphic edges crisp
 
-// loop: composer.render() instead of renderer.render()
-// resize: composer.setPixelRatio(Math.min(devicePixelRatio, 2)); composer.setSize(w, h); bloom.resolution.set(w, h);
+        var vignette = profile.Add<Vignette>();
+        vignette.intensity.Override(0.25f);
+        vignette.smoothness.Override(0.4f);
+
+        return volume;
+    }
+}
 ```
 
-- **Bloom rule:** selective HDR bloom (`threshold >= 1.05` on `HalfFloatType`) sells authored emissive (`emissiveIntensity: 1.5–3.5`) without washing out bright lit surfaces. Bloom must never replace authored geometry.
-- **Vignette & optical VFX:** keep `uStrength` subtle so the play path stays clear. For radial optical shockwaves, heat-haze, lensing, or 1–3 frame impact flashes, use `unity-aaa-vfx-builder` (`ImpactPostPass`).
-- **Mobile:** HDR MSAA targets scale with `DPR²`. Drop `samples` to `0` and cap DPR to `1.25–1.5` before adding passes; on low-end devices bypass the composer (`renderer.render`) and compare screenshots/FPS with post on vs off.
+The same profile can be a `VolumeProfile` asset under `Assets/Art/Materials/` assigned to `sharedProfile`; an asset is easier for a person to tune and keeps post-processing variants in builds that strip unused ones (`technical-art.md`).
+
+- **Bloom rule:** selective HDR bloom (threshold above 1) sells authored emissive (HDR `_EmissionColor`) without washing out bright lit surfaces. The threshold is a gamma-space value, so 1.1 is about 1.2 in linear light. Bloom must never replace authored geometry.
+- **Exposure and grade:** add `ColorAdjustments` for `postExposure`, contrast, and saturation; keep one global volume so the look is defined in one place. `FilmGrain` at low intensity is the grain option.
+- **Vignette & optical VFX:** keep the vignette subtle so the play path stays clear. For radial optical shockwaves, heat-haze, lensing, or 1–3 frame impact flashes, use `unity-aaa-vfx-builder`.
+- **Mobile:** an HDR target and bloom's blur chain scale with resolution. Lower `Render Scale` first, then set bloom `downscale` to `BloomDownscaleMode.Quarter` and reduce `maxIterations`; on low-end devices leave the camera's post-processing off and compare screenshots and frame time with post on vs off.
 
 ## Cheap Tricks
 
-- **Vertex-color AO** — bake occlusion into the mesh: `geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3))`, material `{ vertexColors: true }`, darken cavities/creases. **When:** static props/terrain. **Cost:** one attribute, zero draw calls. **Read:** ground shapes with contact darkness; don't tint gameplay-critical surfaces.
-- **Polygon-offset decals** — coplanar decal mesh with `{ polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1, transparent: true }` to kill z-fighting. **When:** panel lines, numbers, faction glyphs. **Cost:** +1 draw call each — instance repeats. **Read:** decals imply function/scale, not random surface noise.
-- **Fake contact shadow** — flat `PlaneGeometry` with a radial-gradient `CanvasTexture`, `{ transparent: true, depthWrite: false }`, under the object; scale/fade alpha with height. **When:** hovering or moving props that don't warrant a shadow map. **Cost:** one draw call, no shadow pass. **Read:** anchors floating objects so position reads.
-- **Emissive LOD signals** — swap `emissiveIntensity` or material by distance so far pickups/beacons still read, add geometry detail only up close. **When:** dense repeated signals. **Cost:** a material/uniform swap. **Read:** keep the signal color constant across LOD so identity survives the transition.
-- **Matcap props** — `new THREE.MeshMatcapMaterial({ matcap })` bakes lighting into one texture; no lights or env needed. **When:** background/stylized props. **Cost:** the cheapest lit-looking material, one texture. **Read:** matcap ignores scene lights, so never use it where a dynamic light or state glow must show on the surface.
+- **Vertex-color AO** — bake occlusion into the mesh with `mesh.SetColors`, darkening cavities and creases. URP Lit ignores vertex colors; in the lit skeleton add `half4 color : COLOR;` to `Attributes`, pass it through the forward `Varyings`, and multiply `surface.albedo` and `surface.occlusion` by it (Shader Graph: `Vertex Color`). **When:** static props/terrain. **Cost:** one vertex attribute, zero draw calls. **Read:** ground shapes with contact darkness; don't tint gameplay-critical surfaces.
+- **Polygon-offset decals** — a coplanar decal mesh drawn with the transparent unlit skeleton plus `Offset -1, -1` in the pass to kill z-fighting. **When:** panel lines, numbers, faction glyphs. **Cost:** +1 draw call each — share one material and atlas so they batch. **Read:** decals imply function/scale, not random surface noise.
+- **Fake contact shadow** — a flat quad with a radial-gradient texture on the transparent unlit skeleton, under the object, shadow casting off; scale/fade alpha with height. **When:** hovering or moving props that don't warrant a shadow map. **Cost:** one draw call, no shadow pass. **Read:** anchors floating objects so position reads.
+- **Emissive LOD signals** — give the far `LODGroup` level a simpler mesh with the same emissive material, or raise `_EmissionColor` with distance so far pickups/beacons still read; add geometry detail only up close. **When:** dense repeated signals. **Cost:** a mesh or property swap. **Read:** keep the signal color constant across LOD so identity survives the transition.
+- **Matcap props** — lighting baked into one texture, sampled by the view-space normal in the unlit skeleton: pass `normalWS` to the fragment, then `float2 matcapUV = TransformWorldToViewNormal(SafeNormalize(input.normalWS), true).xy * 0.5 + 0.5;`. **When:** background/stylized props. **Cost:** the cheapest lit-looking material, one texture. **Read:** matcap ignores scene lights, so never use it where a dynamic light or state glow must show on the surface.
